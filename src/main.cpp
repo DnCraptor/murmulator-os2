@@ -380,6 +380,8 @@ static void load_config_sys() {
                 }
                 if (!output) driver_file = v;
                 else if (!boot_drv_override) override_drv = output;
+            } else if (strcmp(t, "TV") == 0) { // system of the software composite
+                if (strcmp(v, "PAL") == 0) tv_set_pal(true);
             } else if (strcmp(t, "CPU") == 0) {
                 int cpu = atoi(v);
                 if (cpu > 123 && cpu < 1000) {
@@ -705,7 +707,7 @@ static void __in_hfa() load_video_driver(void) {
         start_screen();
         return;
     }
-    goutf("%s: the built-in video driver is used\n", found ? "Error" : name);
+    goutf(found ? "%s: error, the built-in video driver is used\n" : "%s is not found, the built-in video driver is used\n", name);
     if (found || !by_output) vTaskDelay(3000); // the screen may be redrawn by COMSPEC
 }
 
@@ -803,10 +805,12 @@ static bool __in_hfa() select_boot_video_driver(unsigned slot) {
         TFT_DRV,
 #endif
         RGB_DRV,
-        SOFTTV_DRV
+        SOFTTV_DRV,
+        SOFTTV_DRV // PAL
     };
     if (slot >= sizeof(outputs)) return false;
     override_drv = outputs[slot];
+    tv_set_pal(slot == sizeof(outputs) - 1);
     boot_drv_override = true;
     return true;
 }
@@ -842,7 +846,7 @@ kbd_state_t* __in_hfa() process_input_on_boot() {
             skip_firmware = true;
             break;
         }
-        if (sc >= 0x02 && sc <= 0x06) { // top-row 1, 2, 3, 4, 5
+        if (sc >= 0x02 && sc <= 0x07) { // top-row 1, 2, 3, 4, 5, 6
             if (select_boot_video_driver((unsigned)(sc - 0x02))) {
                 break;
             }

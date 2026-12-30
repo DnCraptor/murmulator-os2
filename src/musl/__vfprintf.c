@@ -9,6 +9,10 @@
 #include <stdlib.h>
 #include "sys_table.h"
 
+#ifndef NL_ARGMAX // limits.h of some toolchains does not have it
+#define NL_ARGMAX 9
+#endif
+
 /* Some useful macros */
 #ifndef MAX
 #define MAX(a,b) ((a)>(b) ? (a) : (b))
