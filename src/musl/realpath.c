@@ -240,13 +240,7 @@ restart:
 			}
 		}
 		if (k == p) goto toolong;
-		if (!k) {
-			check_dir = 0;
-			if (l0) q += l;
-			check_dir = stack[p];
-			continue;
-		}
-		if (k < 0) {
+		if (k <= 0) { // it is not a link
 		///	if (errno != EINVAL) goto err;
 skip_readlink:
 			check_dir = 0;

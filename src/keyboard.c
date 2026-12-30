@@ -369,7 +369,7 @@ void deliver_signals(cmd_ctx_t *ctx);
 char __getch(void) {
     while (!__c) {
         deliver_signals(get_cmd_ctx());   // ← ПЕРЕД блокировкой
-        vTaskDelay(50);
+        vTaskDelay(10);
         deliver_signals(get_cmd_ctx());   // ← ПОСЛЕ пробуждения
     }
     char c = __c & 0xFF;
@@ -381,7 +381,7 @@ int __getc(FIL* f) {
     if (f == NULL) {
         while (!__c) {
             deliver_signals(get_cmd_ctx());   // ← ПЕРЕД блокировкой
-            vTaskDelay(50);
+            vTaskDelay(10);
             deliver_signals(get_cmd_ctx());   // ← ПОСЛЕ пробуждения
         }
         int c = __c;
