@@ -23,7 +23,7 @@ extern void suspend_tft_refresh(void);
 
 #define M_OS_APP_TABLE_BASE ((size_t)(XIP_BASE + (FIRMWARE_OFFSET << 10)))
 typedef int (*boota_ptr_t)( void *argv );
-#define OS_FLASH_SIZE (256 << 10) // 4k sys table + 64k LFA + 252k HFA
+#define OS_FLASH_SIZE (260 << 10) // end of flash: 4k for the sector 0 of a firmware + 252k HFA + 4k sys table
 
 volatile bool reboot_is_requested = false;
 
@@ -42,14 +42,6 @@ typedef struct {
 } UF2_Block_t;
 
 uint32_t flash_size;
-
-static void __in_hfa() debug_sections(sect_entry_t* sect_entries) {
-    if (sect_entries) {
-        for (uint16_t i = 0; sect_entries[i].del_addr != 0; ++i) {
-            goutf("sec #%d: [%p][%p] %d\n", i, sect_entries[i].del_addr, sect_entries[i].prg_addr, sect_entries[i].sec_num);
-        }
-    }
-}
 
 inline static uint32_t __in_hfa() read_flash_block(FIL * f, uint8_t * buffer, uint32_t expected_flash_target_offset, UF2_Block_t* puf2, size_t* psz) {
     *psz = 0;
@@ -81,14 +73,13 @@ inline static uint32_t __in_hfa() read_flash_block(FIL * f, uint8_t * buffer, ui
 
 static size_t flash_addr = M_OS_APP_TABLE_BASE;
 static list_t* flash_list = NULL;
-static list_t* lst = NULL;
 typedef struct to_flash_rec {
     size_t offset;
     size_t size;
 } to_flash_rec_t;
 
 size_t __in_hfa() free_app_flash(void) {
-    return flash_size - (OS_FLASH_SIZE << 10) - (flash_addr - XIP_BASE);
+    return flash_size - OS_FLASH_SIZE - (flash_addr - XIP_BASE);
 }
 
 void __not_in_flash_func(flash_block)(uint8_t* buffer, size_t flash_target_offset) {
@@ -255,11 +246,10 @@ err:
 }
 
 bool __in_hfa() load_firmware(char* pathname) {
-    if (flash_list) delete_list(flash_list);
     FILINFO* pfileinfo = pvPortMalloc(sizeof(FILINFO));
     f_stat(pathname, pfileinfo);
     size_t sz = (size_t)((pfileinfo->fsize >> 1) & 0xFFFFFFFF);
-    size_t max = (flash_size - (260ul << 10));
+    size_t max = flash_size - OS_FLASH_SIZE;
     if (max < sz) { // TODO: free, ...
         goutf("ERROR: Firmware too large: %dK (%dK max) Canceled!\n", (sz >> 10), (max >> 10));
         vPortFree(pfileinfo);
@@ -281,263 +271,6 @@ void __in_hfa() run_app(char * name) {
     xTaskCreate(vAppTask, name, 2048, NULL, configMAX_PRIORITIES - 1, NULL);
 }
 
-// Декодирование и обновление инструкции BL для ссылки типа R_ARM_THM_PC22
-// Функция для разрешения ссылки типа R_ARM_THM_PC22
-void __in_hfa() resolve_thm_pc22(uint16_t* addr, uint16_t* addr_ref, uint32_t sym_val) {
-    uint16_t instr0 = *addr;
-    uint16_t instr = *(addr + 1);
-    // Декодирование текущего смещения
-    uint32_t S = (instr0 >> 10) & 1;
-    uint32_t J1 = (instr >> 13) & 1;
-    uint32_t J2 = (instr >> 11) & 1;
-    uint32_t imm10 = instr0 & 0x03FF;
-    uint32_t imm11 = instr & 0x07FF;
-
-    uint32_t I1 = (~(J1 ^ S) & 1);
-    uint32_t I2 = (~(J2 ^ S) & 1);
-    uint32_t offset = (I1 << 23) | (I2 << 22) | (imm10 << 12) | (imm11 << 1);
-    if (S) {
-        offset |= 0xFF800000; // знак расширение
-    }
-
-    // Вычисление нового смещения
-    uint32_t new_offset = (uint32_t)((int32_t)offset + (int32_t)sym_val - (int32_t)addr_ref);
-    S = new_offset >> 31;
-    I1 = (new_offset >> 23) & 1;
-    I2 = (new_offset >> 22) & 1;
-    imm10 = (new_offset >> 12) & 0x03FF;
-    imm11 = (new_offset >> 1) & 0x07FF;
-
-    J1 = (~(I1 ^ S) & 1);
-    J2 = (~(I2 ^ S) & 1);
-    //goutf("ov: %ph off: %ph noff: %ph -> %d:%d:%d:%x:%x", *addr, offset, new_offset, S, J1, J2, imm10, imm11);
-
-    // Обновление инструкции
-    *addr++ = 0xF000 | (S << 10) | imm10;
-    *addr = (0b11010 << 11) | (J1 << 13) | (J2 << 11) | imm11;
-    //goutf("%04X %04X -> %04X %04X [%p]\n" , instr0, instr, *(addr-1), *addr, addr - 1);
-}
-
-// Разрешение ссылки типа R_ARM_THM_JUMP24 (B.W в Thumb-2)
-static void __in_hfa() resolve_thm_jump24(uint16_t* addr, uint16_t* addr_ref, uint32_t sym_val) {
-    // Считываем два halfword'а инструкции B.W
-    uint16_t instr0 = addr[0];
-    uint16_t instr1 = addr[1];
-
-    // Декодирование текущего смещения
-    uint32_t S     = (instr0 >> 10) & 1;
-    uint32_t J1    = (instr1 >> 13) & 1;
-    uint32_t J2    = (instr1 >> 11) & 1;
-    uint32_t imm10 = instr0 & 0x03FF;
-    uint32_t imm11 = instr1 & 0x07FF;
-
-    uint32_t I1 = (~(J1 ^ S)) & 1;
-    uint32_t I2 = (~(J2 ^ S)) & 1;
-
-    int32_t offset = (int32_t)((S  << 24) |
-                               (I1 << 23) |
-                               (I2 << 22) |
-                               (imm10 << 12) |
-                               (imm11 << 1));
-    // знаковое расширение 25-битного значения
-    if (S) {
-        offset |= 0xFF000000;
-    }
-
-    // P — адрес инструкции в момент исполнения: addr_ref + 4 (Thumb)
-    uint32_t P       = (uint32_t)addr_ref + 4;
-
-    // Целевой адрес: sym_val (база секции + st_value), выравниваем по 2 байта
-    uint32_t target  = sym_val & ~1u;
-
-    // Новый относительный оффсет: A(old) + (target - P)
-    int32_t rel = offset + (int32_t)target - (int32_t)P;
-
-    // Диапазон B.W: ±16 МБ, шаг 2 байта
-    if (rel < -(1 << 24) || rel > ((1 << 24) - 2)) {
-        goutf("R_ARM_THM_JUMP24: target out of range, rel = %d\n", rel);
-        return; // не трогаем инструкцию, чтобы не писать мусор
-    }
-
-    uint32_t urel = (uint32_t)rel;
-
-    // Обратно кодируем rel в S, I1, I2, imm10, imm11
-    S     = (urel >> 24) & 1;
-    I1    = (urel >> 23) & 1;
-    I2    = (urel >> 22) & 1;
-    imm10 = (urel >> 12) & 0x03FF;
-    imm11 = (urel >> 1)  & 0x07FF;
-
-    J1 = (~(I1 ^ S)) & 1;
-    J2 = (~(I2 ^ S)) & 1;
-
-    // Формируем обратно пару halfword'ов B.W:
-    // верхний:  11110 S imm10
-    // нижний:   11100 J1 0 J2 imm11
-    addr[0] = (uint16_t)(0xF000 | (S << 10) | imm10);
-    addr[1] = (uint16_t)((0b11100 << 11) | (J1 << 13) | (J2 << 11) | imm11);
-}
-
-// вставить где-то рядом с resolve_thm_pc22/resolve_thm_jump24
-// value -- (A + S) — итоговое 32-битное значение, которое нужно вставить (MOVW/MOVT берут 16 бит)
-static void __in_hfa() resolve_thm_alu_abs_g0_nc(uint16_t* addr, uint32_t base_value)
-{
-    // addr указывает на пару halfword'ов MOVW (32-bit Thumb)
-    uint16_t instr0 = addr[0];
-    uint16_t instr1 = addr[1];
-
-    // -------------------------------
-    // 1. ДЕКОДИРУЕМ addend (imm16)
-    // -------------------------------
-    uint32_t imm4  = instr0 & 0x000F;
-    uint32_t i_bit = (instr0 >> 10) & 0x1;
-    uint32_t imm3  = (instr1 >> 12) & 0x7;
-    uint32_t imm8  = instr1 & 0x00FF;
-
-    uint32_t addend = (imm4 << 12) | (i_bit << 11) | (imm3 << 8) | imm8;
-
-    // -------------------------------
-    // 2. full = (адрес символа) + addend
-    // base_value = sec_addr_ref + st_value
-    // -------------------------------
-    uint32_t full = base_value + addend;
-
-    uint32_t new_imm16 = full & 0xFFFF;  // G0_NC – lower 16 bits
-
-    // -------------------------------
-    // 3. Разбираем new_imm16 обратно по полям
-    // -------------------------------
-    uint32_t new_imm4  = (new_imm16 >> 12) & 0xF;
-    uint32_t new_i     = (new_imm16 >> 11) & 1;
-    uint32_t new_imm3  = (new_imm16 >> 8)  & 0x7;
-    uint32_t new_imm8  =  new_imm16        & 0xFF;
-
-    // -------------------------------
-    // 4. Собираем новый MOVW
-    // -------------------------------
-    uint16_t new_instr0 = instr0;
-    uint16_t new_instr1 = instr1;
-
-    // imm4 (bits 3..0)
-    new_instr0 &= ~0x000F;
-    new_instr0 |= new_imm4;
-
-    // i bit (bit 10)
-    new_instr0 &= ~(1u << 10);
-    new_instr0 |= (new_i << 10);
-
-    // imm3 (bits 14..12)
-    new_instr1 &= ~0x7000;
-    new_instr1 |= (new_imm3 << 12);
-
-    // imm8 (bits 7..0)
-    new_instr1 &= ~0x00FF;
-    new_instr1 |= new_imm8;
-
-    // -------------------------------
-    // 5. Записываем обратно
-    // -------------------------------
-    addr[0] = new_instr0;
-    addr[1] = new_instr1;
-
-#if DEBUG_APP_LOAD
-    goutf("REL G0_NC: addend=%04X base=%08X -> imm16=%04X (%04X %04X)\n",
-          addend, base_value, new_imm16, addr[0], addr[1]);
-#endif
-}
-
-typedef struct {
-    FIL *f2;
-    elf32_header *pehdr;
-    int symtab_off;
-    elf32_sym* psym;
-    char* pstrtab;
-    list_t* /*sect_entry_t*/ sections_lst;
-//    uint32_t total_sections_read;
-//    uint32_t total_sections_loaded;
-//    uint32_t total_memory_allocated;
-} load_sec_ctx;
-
-static char* __in_hfa() sec_prg_addr(const load_sec_ctx* ctx, int sec_num) {
-    node_t* n = ctx->sections_lst->first;
-    while (n) {
-        sect_entry_t* se = (sect_entry_t*)n->data;
-        if (se->sec_num == sec_num) {
-            return se->prg_addr;
-        }
-        n = n->next;
-    }
-    return 0;
-}
-
-static void __in_hfa() add_sec(load_sec_ctx* ctx, char* del_addr, char* prg_addr, int num) {
-    sect_entry_t* se = (sect_entry_t*)pvPortMalloc(sizeof(sect_entry_t));
-    if (!se) return; // TODO: message with fault
-    // goutf("sec: [%p]\n", se);
-    se->del_addr = del_addr;
-    se->prg_addr = prg_addr;
-    se->sec_num = num;
-    list_push_back(ctx->sections_lst, se);
-}
-
-// the section may be already in the list, in this case the same block should not be deallocated once again with the list
-static void __in_hfa() free_sec_ram(load_sec_ctx* ctx, void* del_addr, int num) {
-    for (node_t* n = ctx->sections_lst->first; n; n = n->next) {
-        sect_entry_t* se = (sect_entry_t*)n->data;
-        if (se->sec_num == num) {
-            se->del_addr = 0;
-        }
-    }
-    vPortFree(del_addr);
-}
-inline static uint8_t* __in_hfa() sec_align(uint32_t sz, uint8_t* *pdel_addr, uint8_t* *real_addr, uint32_t a, bool write_access) {
-    uint8_t* res = (uint8_t*)pvPortCalloc(1, sz);
-    if (a == 0 || a == 1) {
-        *pdel_addr = res;
-    }
-    else if ((uint32_t)res & (a - 1)) {
-        vPortFree(res);
-        res = (uint8_t*)pvPortCalloc(1, sz + (a - 1));
-        *pdel_addr = res;
-        if ((uint32_t)res & (a - 1)) {
-            res = (uint8_t*)(((uint32_t)res & (0xFFFFFFFF ^ (a - 1))) + a);
-        }
-    } else {
-        *pdel_addr = res;
-    }
-    // goutf("4del: [%p]\n", *pdel_addr);
-    *real_addr = res;
-    if (!write_access) {
-        res = flash_addr;
-        flash_addr += sz;
-        if ((uint32_t)res & (a - 1)) {
-            flash_addr += (a - 1);
-            res = (uint8_t*)(((uint32_t)res & (0xFFFFFFFF ^ (a - 1))) + a);
-        }
-        // goutf("res: %ph\n" , res);
-    }
-    return res;
-}
-
-static const char* __in_hfa() st_spec_sec(uint16_t st) {
-    if (st >= 0xff00 && st <= 0xff1f)
-        return "PROC";
-    switch (st)
-    {
-    case 0xffff:
-        return "HIRESERVE";
-    case 0xfff2:
-        return "COMMON";
-    case 0xfff1:
-        return "ABS";
-    case 0:
-        return "UNDEF";
-    default:
-        break;
-    }
-    return 0;
-}
-
 static const char* s = "Unexpected ELF file";
 
 bool __in_hfa() is_new_app(cmd_ctx_t* ctx) {
@@ -546,14 +279,14 @@ bool __in_hfa() is_new_app(cmd_ctx_t* ctx) {
         return false;
     }
     FIL* f = (FIL*)pvPortMalloc(sizeof(FIL));
-    if (f_open(f, ctx->orig_cmd, FA_READ) != FR_OK) {
+    if (!f || f_open(f, ctx->orig_cmd, FA_READ) != FR_OK) {
         vPortFree(f);
         goutf("Unable to open file: '%s'\n", ctx->orig_cmd);
         return false;
     }
     struct elf32_header ehdr;
     UINT rb;
-    if (f_read(f, &ehdr, sizeof(ehdr), &rb) != FR_OK) {
+    if (f_read(f, &ehdr, sizeof(ehdr), &rb) != FR_OK || rb != sizeof(ehdr)) {
         f_close(f);
         vPortFree(f);
         goutf("Unable to read an ELF file header: '%s'\n", ctx->orig_cmd);
@@ -577,6 +310,10 @@ bool __in_hfa() is_new_app(cmd_ctx_t* ctx) {
         goutf("%s '%s' machine type: %d; expected: %d\n", s, ctx->orig_cmd, ehdr.common.machine, EM_ARM);
         return false;
     }
+    if (ehdr.common.type != ET_REL || ehdr.sh_entry_size != sizeof(elf32_shdr)) {
+        goutf("%s '%s' type: %d; expected: %d (relocatable)\n", s, ctx->orig_cmd, ehdr.common.type, ET_REL);
+        return false;
+    }
     if (ehdr.common.abi != 0) {
         goutf("%s '%s' ABI type: %d; expected: %d\n", s, ctx->orig_cmd, ehdr.common.abi, 0);
         return false;
@@ -598,35 +335,31 @@ void __in_hfa() cleanup_bootb_ctx(cmd_ctx_t* ctx) {
     if (!bootb_ctx) return;
     if (bootb_ctx->sections) {
         if (flash_list) {
+            // [min_addr, max_addr) - range of flash, used by the application
             uint32_t min_addr = 0xFFFFFFFF;
             uint32_t max_addr = 0;
-            node_t* n = bootb_ctx->sections->first;
-            while (n) {
+            for (node_t* n = bootb_ctx->sections->first; n; n = n->next) {
                 sect_entry_t* se = (sect_entry_t*)n->data;
-                uint32_t prg_addr = se->prg_addr;
-                if (prg_addr <= 0x20000000) {
+                uint32_t prg_addr = (uint32_t)se->prg_addr;
+                if (!se->del_addr) { // not in SRAM or PSRAM
                     if ( min_addr > prg_addr ) min_addr = prg_addr;
-                    if ( max_addr < prg_addr ) max_addr = prg_addr;
+                    if ( max_addr < prg_addr + se->size ) max_addr = prg_addr + se->size;
                 }
-                n = n->next;
             }
-            // TODO: FLASH-manager
+            min_addr &= ~(FLASH_SECTOR_SIZE - 1);
             flash_addr = M_OS_APP_TABLE_BASE;
-            // goutf("flash_addr [%p]\n", flash_addr);
             node_t* fn = flash_list->first;
             while (fn) {
                 node_t* nn = fn->next;
                 to_flash_rec_t* fse = (to_flash_rec_t*)fn->data;
                 uint32_t faddr = fse->offset + XIP_BASE;
-                if (faddr >= min_addr && faddr <= max_addr) {
-                    // goutf("Free [%p]\n", faddr);
+                if (faddr >= min_addr && faddr < max_addr) {
                     list_erase_node(flash_list, fn);
                 }
                 else {
                     faddr += fse->size;
                     if (flash_addr < faddr) {
                         flash_addr = faddr;
-                        // goutf("flash_addr [%p]\n", flash_addr);
                     }
                 }
                 fn = nn;
@@ -646,235 +379,397 @@ bool __in_hfa() run_new_app(cmd_ctx_t* ctx) {
     return false;
 }
 
-static uint32_t load_sec2mem_wrapper(load_sec_ctx* pctx, uint32_t req_idx, bool try_to_use_flash);
+void* pvPortMallocPsram(size_t); // heap_4_psram.c
+size_t get_heap_total(void); // cmd.c
 
-static uint8_t* __in_hfa() load_sec2mem(load_sec_ctx * c, uint16_t sec_num, bool try_to_use_flash) {
-    uint8_t* prg_addr = sec_prg_addr(c, sec_num);
-    if (prg_addr != 0) {
-        // goutf("Section #%d already in mem @ %p\n", sec_num, prg_addr);
-        return prg_addr;
+// Loader of applications.
+// The sections are not loaded recursively: an address is assigned to the section on the first link to it (or to one
+// of the functions below), and the section is placed to the end of the list. So the list grows, while it is processed.
+// In case of flash is used, only one section is kept in RAM, till it is written to the temporary file.
+// SRAM and PSRAM are too far from each other for BL and B.W, so if the code does not fit to SRAM, all of it goes to PSRAM.
+static const char* const app_fns[] = { "__required_m_api_verion", "_init", "main", "_fini", "signal" };
+#define APP_FNS_COUNT (sizeof(app_fns) / sizeof(app_fns[0]))
+#define APP_FN_INIT 1
+#define APP_FN_MAIN 2
+#define APP_FN_FINI 3
+#define RELS_COUNT 32
+
+typedef struct {
+    FIL f; // .elf file
+    FIL* ftmp; // image of the flash, 0 - only RAM is used
+    size_t flash_base; // address of the image
+    size_t flash_end; // next free address in the image
+    list_t* /*sect_entry_t*/ sections;
+    uint32_t sh_offset;
+    uint32_t sh_num;
+    uint32_t sym_offset;
+    uint32_t sym_num;
+    uint32_t str_offset;
+    bool psram; // only PSRAM is used for the code
+    bool too_far; // BL or B.W is not able to reach the target
+    elf32_rel rels[RELS_COUNT];
+} load_ctx_t;
+
+static bool __in_hfa() load_bytes(load_ctx_t* c, uint32_t offset, void* p, UINT sz) {
+    UINT br;
+    return f_lseek(&c->f, offset) == FR_OK && f_read(&c->f, p, sz, &br) == FR_OK && br == sz;
+}
+
+static bool __in_hfa() load_shdr(load_ctx_t* c, uint32_t sec_num, elf32_shdr* psh) {
+    if (sec_num < c->sh_num && load_bytes(c, c->sh_offset + sec_num * sizeof(elf32_shdr), psh, sizeof(elf32_shdr))) {
+        return true;
     }
-    // goutf("Section #%d : loading into mem\n", sec_num);
-    // c->total_sections_read++;
-    size_t prev_flash_addr = flash_addr;
-    size_t new_flash_addr = flash_addr;
-    UINT rb;
-    uint8_t* real_ram_addr = 0;
-    uint8_t* del_addr = 0;
-    elf32_shdr* psh = (elf32_shdr*)pvPortMalloc(sizeof(elf32_shdr));
-    if (!psh) {
-        gouta("Not enough RAM\n");
-        return prg_addr;
+    goutf("Unable to read section #%lu info\n", sec_num);
+    return false;
+}
+
+// extra - additional bytes for alignment
+static void* __in_hfa() load_malloc(uint32_t sz, uint32_t extra, bool psram) {
+    void* res = 0;
+    if (sz < get_heap_total() && sz + extra + RESERVED_RAM <= xPortGetFreeHeapSize()) {
+        const uint32_t sz2 = sz ? sz + extra : 1;
+        res = psram ? pvPortMallocPsram(sz2) : pvPortMalloc(sz2);
     }
-    if (f_lseek(c->f2, c->pehdr->sh_offset + sizeof(elf32_shdr) * sec_num) == FR_OK &&
-        f_read(c->f2, psh, sizeof(elf32_shdr), &rb) == FR_OK && rb == sizeof(elf32_shdr)
-    ) {
-        // goutf("free_sz: %d; psh->sh_size: %d\n", free_sz, psh->sh_size);
-        if (psh->sh_size + psh->sh_addralign + RESERVED_RAM > xPortGetFreeHeapSize()) {
-            gouta("Not enough RAM.\n");
-            goto e1;
+    if (!res) {
+        goutf("Not enough RAM (%lu bytes are required)\n", sz);
+    }
+    return res;
+}
+
+// Address of the section in the loaded application, 0 - in case of error
+static uint32_t __in_hfa() sec_prg_addr(load_ctx_t* c, uint32_t sec_num) {
+    for (node_t* n = c->sections->first; n; n = n->next) {
+        sect_entry_t* se = (sect_entry_t*)n->data;
+        if (se->sec_num == sec_num) {
+            return (uint32_t)se->prg_addr;
         }
-        bool write_access = try_to_use_flash ? (psh->sh_flags & 1) : true; // required to provide write access
-        prg_addr = sec_align(psh->sh_size, &del_addr, &real_ram_addr, psh->sh_addralign, write_access);
-        new_flash_addr = flash_addr;
-        bool alloc_enough = psh->sh_flags & SHF_ALLOC; // file may not contain such section, just allocation is enough
-        if (psh->sh_type == SHT_NOBITS) {
-            memset(real_ram_addr, 0, psh->sh_size);
-        } else {
-            FRESULT r = f_lseek(c->f2, psh->sh_offset);
-            if (!alloc_enough && r != FR_OK) {
-                goutf("f_lseek->[%d] failed: %d\n", psh->sh_offset, r);
-                goto e1;
-            }
-            r = f_read(c->f2, real_ram_addr, psh->sh_size, &rb);
-            if (!alloc_enough && r != FR_OK) {
-                goutf("f_read->[%p](%d) failed: %d (sz: %d)\n", real_ram_addr, psh->sh_size, r, rb);
-                goto e1;
-            }
-            if (!alloc_enough && rb != psh->sh_size) {
-                goutf("f_read->[%p](%d) passed: %d but sz: %d\n", real_ram_addr, psh->sh_size, r, rb);
-                goto e1;
-            }
+    }
+    elf32_shdr sh;
+    if (!load_shdr(c, sec_num, &sh)) {
+        return 0;
+    }
+    const uint32_t mask = sh.sh_addralign ? sh.sh_addralign - 1 : 0;
+    if (!(sh.sh_flags & SHF_ALLOC) || (mask & sh.sh_addralign) || mask >= FLASH_SECTOR_SIZE) {
+        goutf("Unsupported section #%lu\n", sec_num);
+        return 0;
+    }
+    char* del_addr = 0;
+    uint32_t prg_addr;
+    if (c->ftmp && !(sh.sh_flags & SHF_WRITE)) {
+        prg_addr = (c->flash_end + mask) & ~mask;
+        const uint32_t limit = XIP_BASE + flash_size - OS_FLASH_SIZE;
+        if (prg_addr >= limit || sh.sh_size > limit - prg_addr) {
+            gouta("Not enough flash\n");
+            return 0;
         }
-        #if DEBUG_APP_LOAD
-        goutf("Program section #%d (%d bytes) allocated into %ph\n", sec_num, psh->sh_size, prg_addr);
-        #endif
-        add_sec(c, del_addr, prg_addr, sec_num);
-        // c->total_sections_loaded++;
-        // c->total_memory_allocated += psh->sh_size;
-        // links and relocations
-        if (f_lseek(c->f2, c->pehdr->sh_offset) != FR_OK) {
-            goutf("Unable to locate sections @ %ph\n", c->pehdr->sh_offset);
-            goto e1;
-        }
-        while (f_read(c->f2, psh, sizeof(elf32_shdr), &rb) == FR_OK && rb == sizeof(elf32_shdr)) {
-            // goutf("Section info: %d type: %d\n", psh->sh_info, psh->sh_type);
-            if (psh->sh_type == REL_SEC && psh->sh_info == sec_num) {
-                uint32_t r2 = f_tell(c->f2);
-                elf32_rel rel;
-                for (uint32_t j = 0; j < psh->sh_size / sizeof(rel); ++j) {
-                    if (f_lseek(c->f2, psh->sh_offset + j * sizeof(rel)) != FR_OK ||
-                        f_read(c->f2, &rel, sizeof(rel), &rb) != FR_OK || rb != sizeof(rel)
-                    ) {
-                        goutf("Unable to read REL record #%d in section #%d\n", j, psh->sh_info);
-                        goto e1;
-                    }
-                    uint32_t rel_sym = rel.rel_info >> 8;
-                    uint8_t rel_type = rel.rel_info & 0xFF;
-                    // goutf("rel_offset: %p; rel_sym: %d; rel_type: %d\n", rel.rel_offset, rel_sym, rel_type);
-                    if (f_lseek(c->f2, c->symtab_off + rel_sym * sizeof(elf32_sym)) != FR_OK ||
-                        f_read(c->f2, c->psym, sizeof(elf32_sym), &rb) != FR_OK || rb != sizeof(elf32_sym)
-                    ) {
-                        goutf("Unable to read .symtab section #%d\n", rel_sym);
-                        goto e1;
-                    }
-                    char* rel_str_sym = st_spec_sec(c->psym->st_shndx);
-                    if (rel_str_sym != 0) {
-                        char* fn_name = c->pstrtab + c->psym->st_name;
-                        goutf("Unsupported link from STRTAB record #%d to section #%d (%s): %s\n",
-                                rel_sym, c->psym->st_shndx, rel_str_sym, fn_name);
-                        goto e1;
-                    }
-                    uint32_t* rel_addr_real = (uint32_t*)(real_ram_addr + rel.rel_offset /*10*/); /*f7ff fffe 	bl	0*/
-                    uint32_t* rel_addr_ref  = (uint32_t*)(prg_addr      + rel.rel_offset /*10*/); /*f7ff fffe 	bl	0*/
-                    // DO NOT resolve it for any case, it may be 16-bit alligned, and will hang to load 32-bit
-                    //uint32_t P = *rel_addr; /*f7ff fffe 	bl	0*/
-                    uint32_t S = c->psym->st_value;
-                    uint8_t* sec_addr_ref  = prg_addr;
-                    // goutf("rel_offset: %p; rel_sym: %d; rel_type: %d -> %d\n", rel.rel_offset, rel_sym, rel_type, c->psym->st_shndx);
-                    if (c->psym->st_shndx != sec_num) {
-                        sec_addr_ref = load_sec2mem(c, c->psym->st_shndx, try_to_use_flash);
-                        if (sec_addr_ref == 0) {
-                            goto e1;
-                        }
-                    }
-                    uint32_t A = sec_addr_ref;
-                    // Разрешение ссылки
-                    switch (rel_type) {
-                        case 2: // R_ARM_ABS32:
-                            // goutf("rel_type: %d; *rel_addr += A: %ph + S: %ph\n", rel_type, A, S);
-                            *rel_addr_real += S + A;
-                            break;
-                        case 3: {// R_ARM_REL32:
-                            gouta("WARN: Untested REL type: R_ARM_REL32\n");
-                            uint32_t S_addr = A + S;
-                            int32_t addend = (int32_t)(*rel_addr_real);
-                            uint32_t P_addr = (uint32_t)rel_addr_ref;
-                            int32_t new_val = (int32_t)S_addr + addend - (int32_t)P_addr;
-                            *rel_addr_real  = (uint32_t)new_val;
-                            break;
-                        }
-                        case 10: //R_ARM_THM_PC22:
-                            resolve_thm_pc22(rel_addr_real, rel_addr_ref, A + S);
-                            break;
-                        case 30: // R_ARM_THM_JUMP24
-                            gouta("WARN: Untested REL type: R_ARM_THM_JUMP24\n");
-                            resolve_thm_jump24(rel_addr_real, rel_addr_ref, A + S);
-                            break;
-                        case 102: // R_ARM_THM_ALU_ABS_G0_NC
-                            gouta("WARN: Untested REL type: R_ARM_THM_ALU_ABS_G0_NC\n");
-                            if (((uintptr_t)rel_addr_real & 0x1) || ((uintptr_t)rel_addr_real & 0x2)) {
-                                goutf("WARN: REL type 102 misaligned addr: %p\n", rel_addr_real);
-                                goutf("REL type %d -> symbol: %s\n", rel_type, c->pstrtab + c->psym->st_name);
-                                break;
-                            }
-                            resolve_thm_alu_abs_g0_nc((uint16_t*)rel_addr_real, S + A);
-                            break;
-                        default:
-                            goutf("WARN: Unsupported REL type %d -> symbol: %s\n", rel_type, c->pstrtab + c->psym->st_name);
-                            goto e1;
-                    }
-                    //goutf("= %ph\n", *rel_addr);
-                }
-                f_lseek(c->f2, r2);
-            }
-        }
-        #if DEBUG_APP_LOAD
-        goutf("Section #%d - load completed @%ph\n", sec_num, prg_addr);
-        #endif
+        c->flash_end = prg_addr + sh.sh_size;
     } else {
-        goutf("Unable to read section #%d info\n", sec_num);
-        goto e1;
+        del_addr = (char*)load_malloc(sh.sh_size, mask >= portBYTE_ALIGNMENT ? mask : 0, c->psram && (sh.sh_flags & SHF_EXECINSTR));
+        if (!del_addr) {
+            return 0;
+        }
+        prg_addr = ((uint32_t)del_addr + mask) & ~mask;
     }
-    goto e2;
-e1:
-    prg_addr = 0;
-    flash_addr = prev_flash_addr;
-    vTaskDelay(3000);
-e2:
-    vPortFree(psh);
-    size_t sz = new_flash_addr - prev_flash_addr;
-    if (prg_addr && sz) {
-        to_flash_rec_t* o = (to_flash_rec_t*)pvPortMalloc(sizeof(to_flash_rec_t));
-        o->offset = prg_addr - M_OS_APP_TABLE_BASE; // TODO: out of empty flash?
-        o->size = sz;
-        char* tmp = get_ctx_var(get_cmd_startup_ctx(), TEMP);
-        if(!tmp) tmp = "";
-        size_t cdl = strlen(tmp);
-        char * flash_me_file = concat(tmp, _flash_me);
-        FIL* f = (FIL*)pvPortMalloc(sizeof(FIL));
-        if ( FR_OK != f_open(f, flash_me_file, FA_WRITE | FA_OPEN_ALWAYS) ) {
-            goutf("Unable to open file '%s'\n", flash_me_file);
-            goto e5;
-        }
-        if ( FR_OK != f_lseek(f, o->offset) ) {
-            goutf("Unable to seek file '%s' to %d\n", flash_me_file, o->offset);
-            goto e4;
-        }
-        UINT bw;
-        if ( FR_OK != f_write(f, real_ram_addr, sz, &bw) || sz != bw ) {
-            goutf("Unable to write %d bytes to file '%s'\n", sz, flash_me_file);
-            goto e4;
-        }
-        // goutf("Write %Xh bytes passed to '%s'; target offset: %ph\n", bw, flash_me_file, target_offset);
-    e4:
-        f_close(f);
-    e5:
-        vPortFree(flash_me_file);
-        vPortFree(f);
-        list_push_back(lst, o);
-        free_sec_ram(c, del_addr, sec_num);
-        del_addr = 0;
-        if (flash_addr & 0x00000FFF) {
-            flash_addr &= 0xFFFFF000;
-            flash_addr += 4096;
-        }
+    sect_entry_t* se = (sect_entry_t*)pvPortMalloc(sizeof(sect_entry_t));
+    if (!se) {
+        vPortFree(del_addr);
+        return 0;
     }
-    if (!prg_addr && del_addr) {
-        free_sec_ram(c, del_addr, sec_num);
-    }
+    se->del_addr = del_addr;
+    se->prg_addr = (char*)prg_addr;
+    se->sec_num = sec_num;
+    se->size = sh.sh_size;
+    list_push_back(c->sections, se);
+    #if DEBUG_APP_LOAD
+    goutf("Section #%lu (%lu bytes) -> %lXh\n", sec_num, sh.sh_size, prg_addr);
+    #endif
     return prg_addr;
 }
 
-static uint32_t __in_hfa() load_sec2mem_wrapper(load_sec_ctx* pctx, uint32_t req_idx, bool try_to_use_flash) {
-    if (!pctx || !pctx->f2) return 0;
-    if (req_idx != 0xFFFFFFFF) {
-        #if DEBUG_APP_LOAD
-        goutf("Loading .symtab section #%d\n", req_idx);
-        #endif
-        UINT rb;
-        elf32_sym* psym = pvPortMalloc(sizeof(elf32_sym));
-        if (!psym) {
-            gouta("Not enough RAM\n");
-            goto e3;
-        }
-        if (f_lseek(pctx->f2, pctx->symtab_off + req_idx * sizeof(elf32_sym)) != FR_OK ||
-            f_read(pctx->f2, psym, sizeof(elf32_sym), &rb) != FR_OK || rb != sizeof(elf32_sym)
-        ) {
-            goutf("Unable to read .symtab section #%d\n", req_idx);
-            vPortFree(psym);
-            goto e3;
-        }
-        uint16_t st_shndx = psym->st_shndx;
-        uint32_t st_value = psym->st_value;
-        vPortFree(psym);
-        uint8_t* t = load_sec2mem(pctx, st_shndx, try_to_use_flash);
-        if (!t) return 0;
-        // debug_sections(pctx->psections_list);
-        return (uint32_t)(t + st_value);
+// BL and B.W, p - instruction to be fixed, pc - its address in the loaded application
+static bool __in_hfa() link_thm_branch(uint16_t* p, uint32_t pc, uint32_t target) {
+    // offset is S:I1:I2:imm10:imm11:0, where I1 = !(J1 ^ S); I2 = !(J2 ^ S)
+    uint32_t s = (p[0] >> 10) & 1;
+    uint32_t offset = (0 - s) << 24;
+    offset |= (((p[1] >> 13) ^ s ^ 1) & 1) << 23;
+    offset |= (((p[1] >> 11) ^ s ^ 1) & 1) << 22;
+    offset |= (p[0] & 0x03FF) << 12;
+    offset |= (p[1] & 0x07FF) << 1;
+    offset += target - pc;
+    if (offset + (1u << 24) >= (1u << 25)) { // +/- 16 MB
+        return false;
     }
-e3:
-    return 0;
+    s = offset >> 31;
+    p[0] = 0xF000 | (s << 10) | ((offset >> 12) & 0x03FF);
+    p[1] = (p[1] & 0xD000) | ((((offset >> 23) ^ s ^ 1) & 1) << 13) | ((((offset >> 22) ^ s ^ 1) & 1) << 11) | ((offset >> 1) & 0x07FF);
+    return true;
+}
+
+// MOVW and MOVT, imm16 is imm4:i:imm3:imm8
+static void __in_hfa() link_thm_mov(uint16_t* p, uint32_t target, bool high) {
+    const uint32_t imm = ((p[0] & 0x000F) << 12) | ((p[0] & 0x0400) << 1) | ((p[1] & 0x7000) >> 4) | (p[1] & 0x00FF);
+    target += (int16_t)imm;
+    if (high) target >>= 16;
+    p[0] = (p[0] & 0xFBF0) | ((target >> 12) & 0x000F) | ((target >> 1) & 0x0400);
+    p[1] = (p[1] & 0x8F00) | ((target << 4) & 0x7000) | (target & 0x00FF);
+}
+
+// p - the link in RAM, pc - its address in the loaded application
+static bool __in_hfa() link_rel(load_ctx_t* c, uint32_t type, uint8_t* p, uint32_t pc, uint32_t target) {
+    uint16_t* p16 = (uint16_t*)p;
+    switch (type) {
+        case R_ARM_ABS32:
+        case R_ARM_TARGET1:
+        case R_ARM_REL32: {
+            uint32_t v; // the link may be not aligned
+            memcpy(&v, p, 4);
+            v += target;
+            if (type == R_ARM_REL32) v -= pc;
+            memcpy(p, &v, 4);
+            return true;
+        }
+        case R_ARM_THM_CALL:
+        case R_ARM_THM_JUMP24:
+            if ((pc & 1) || (p16[0] & 0xF800) != 0xF000 || (p16[1] & 0xD000) != (type == R_ARM_THM_CALL ? 0xD000 : 0x9000)) {
+                return false;
+            }
+            c->too_far = !link_thm_branch(p16, pc, target);
+            return !c->too_far;
+        case R_ARM_THM_MOVW_ABS_NC:
+        case R_ARM_THM_MOVT_ABS:
+            if ((pc & 1) || (p16[0] & 0xFB70) != 0xF240 || (p16[1] & 0x8000)) {
+                return false;
+            }
+            link_thm_mov(p16, target, type == R_ARM_THM_MOVT_ABS);
+            return true;
+    }
+    return false;
+}
+
+static bool __in_hfa() link_section(load_ctx_t* c, const sect_entry_t* se, uint8_t* ram, const elf32_shdr* prel) {
+    const uint32_t num = prel->sh_size / sizeof(elf32_rel);
+    for (uint32_t i = 0; i < num; ++i) {
+        const uint32_t n = i % RELS_COUNT;
+        if (!n) {
+            const uint32_t cnt = num - i < RELS_COUNT ? num - i : RELS_COUNT;
+            if (!load_bytes(c, prel->sh_offset + i * sizeof(elf32_rel), c->rels, cnt * sizeof(elf32_rel))) {
+                goutf("Unable to read REL record #%lu of section #%d\n", i, se->sec_num);
+                return false;
+            }
+        }
+        const uint32_t offset = c->rels[n].rel_offset;
+        const uint32_t sym_num = c->rels[n].rel_info >> 8;
+        const uint32_t type = c->rels[n].rel_info & 0xFF;
+        elf32_sym sym;
+        if (sym_num >= c->sym_num || !load_bytes(c, c->sym_offset + sym_num * sizeof(sym), &sym, sizeof(sym))) {
+            goutf("Unable to read .symtab record #%lu\n", sym_num);
+            return false;
+        }
+        if (sym.st_shndx == SHN_UNDEF || sym.st_shndx >= SHN_LORESERVE) {
+            char name[40] = { 0 };
+            load_bytes(c, c->str_offset + sym.st_name, name, sizeof(name) - 1); // it may be shorter, than requested
+            goutf("Undefined (%Xh) symbol: '%s'\n", sym.st_shndx, name);
+            return false;
+        }
+        const uint32_t target = sec_prg_addr(c, sym.st_shndx);
+        if (!target) {
+            return false;
+        }
+        if (se->size < 4 || offset > se->size - 4 ||
+            !link_rel(c, type, ram + offset, (uint32_t)se->prg_addr + offset, target + sym.st_value)
+        ) {
+            goutf(c->too_far ? "Too long jump (%lu), section #%d + %lXh\n" : "Unsupported REL type: %lu, section #%d + %lXh\n", type, se->sec_num, offset);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool __in_hfa() load_section(load_ctx_t* c, const sect_entry_t* se) {
+    elf32_shdr sh;
+    if (!load_shdr(c, se->sec_num, &sh)) {
+        return false;
+    }
+    uint8_t* ram = (uint8_t*)(se->del_addr ? se->prg_addr : load_malloc(se->size, 0, false));
+    if (!ram) {
+        return false;
+    }
+    bool ok = true;
+    if (sh.sh_type == SHT_NOBITS) {
+        memset(ram, 0, se->size);
+    } else if (!load_bytes(c, sh.sh_offset, ram, se->size)) {
+        goutf("Unable to read section #%d\n", se->sec_num);
+        ok = false;
+    }
+    for (uint32_t i = 1; ok && i < c->sh_num; ++i) {
+        ok = load_shdr(c, i, &sh);
+        if (!ok || sh.sh_info != se->sec_num) continue;
+        if (sh.sh_type == SHT_REL) {
+            ok = link_section(c, se, ram, &sh);
+        } else if (sh.sh_type == SHT_RELA) {
+            goutf("Unsupported RELA section #%lu\n", i);
+            ok = false;
+        }
+    }
+    if (!se->del_addr) {
+        if (ok) {
+            UINT bw;
+            ok = f_lseek(c->ftmp, (size_t)se->prg_addr - c->flash_base) == FR_OK &&
+                 f_write(c->ftmp, ram, se->size, &bw) == FR_OK && bw == se->size;
+            if (!ok) {
+                goutf("Unable to write %lu bytes to '%s'\n", se->size, _flash_me);
+            }
+        }
+        vPortFree(ram);
+    }
+    return ok;
+}
+
+static bool __in_hfa() load_sections(load_ctx_t* c, bootb_ctx_t* bootb_ctx) {
+    elf32_header ehdr;
+    if (!load_bytes(c, 0, &ehdr, sizeof(ehdr))) {
+        gouta("Unable to read an ELF file header\n");
+        return false;
+    }
+    c->sh_offset = ehdr.sh_offset;
+    c->sh_num = ehdr.sh_num;
+    elf32_shdr sh;
+    uint32_t str_num = 0;
+    for (uint32_t i = 1; i < c->sh_num; ++i) {
+        if (!load_shdr(c, i, &sh)) {
+            return false;
+        }
+        if (sh.sh_type == SHT_SYMTAB) {
+            c->sym_offset = sh.sh_offset;
+            c->sym_num = sh.sh_size / sizeof(elf32_sym);
+            str_num = sh.sh_link;
+        }
+    }
+    if (!str_num) {
+        gouta("Unable to find .symtab section\n");
+        return false;
+    }
+    if (!load_shdr(c, str_num, &sh)) {
+        return false;
+    }
+    c->str_offset = sh.sh_offset;
+    // lookup for the functions to be called by M-OS
+    struct {
+        uint32_t sec_num;
+        uint32_t value;
+    } fns[APP_FNS_COUNT] = { 0 };
+    char* strtab = (char*)load_malloc(sh.sh_size, 0, false);
+    if (!strtab) {
+        return false;
+    }
+    bool ok = sh.sh_size && load_bytes(c, sh.sh_offset, strtab, sh.sh_size) && !strtab[sh.sh_size - 1];
+    for (uint32_t i = 0; ok && i < c->sym_num; ++i) {
+        elf32_sym sym;
+        ok = load_bytes(c, c->sym_offset + i * sizeof(sym), &sym, sizeof(sym)) && sym.st_name < sh.sh_size;
+        if (!ok || sym.st_shndx >= SHN_LORESERVE) continue;
+        const bool weak = sym.st_info == STR_TAB_WEAK_FUNC;
+        if (!weak && sym.st_info != STR_TAB_GLOBAL_FUNC) continue;
+        for (uint32_t j = 0; j < APP_FNS_COUNT; ++j) {
+            if (weak && (fns[j].sec_num || (j != APP_FN_INIT && j != APP_FN_FINI))) continue;
+            if (strcmp(app_fns[j], strtab + sym.st_name) == 0) {
+                fns[j].sec_num = sym.st_shndx;
+                fns[j].value = sym.st_value;
+            }
+        }
+    }
+    vPortFree(strtab);
+    if (!ok) {
+        gouta("Unable to read .symtab/.strtab sections\n");
+        return false;
+    }
+    if (!fns[APP_FN_MAIN].sec_num) {
+        gouta("'main' global function is not found\n");
+        return false;
+    }
+    uint32_t addrs[APP_FNS_COUNT] = { 0 };
+    for (uint32_t j = 0; j < APP_FNS_COUNT; ++j) {
+        if (!fns[j].sec_num) continue;
+        addrs[j] = sec_prg_addr(c, fns[j].sec_num);
+        if (!addrs[j]) {
+            return false;
+        }
+        addrs[j] += fns[j].value;
+    }
+    bootb_ctx->req_ver_fn = (bootb_req_ver_ptr_t)addrs[0];
+    bootb_ctx->_init_fn = (bootb_init_ptr_t)addrs[APP_FN_INIT];
+    bootb_ctx->main_fn = (bootb_main_ptr_t)addrs[APP_FN_MAIN];
+    bootb_ctx->_fini_fn = (bootb_fini_ptr_t)addrs[APP_FN_FINI];
+    bootb_ctx->sig_fn = (bootb_sig_ptr_t)addrs[4];
+    for (node_t* n = c->sections->first; n; n = n->next) {
+        if (!load_section(c, (const sect_entry_t*)n->data)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool __in_hfa() flash_image(load_ctx_t* c) {
+    if (c->flash_end == c->flash_base) {
+        return true;
+    }
+    goutf("Going to flash: [%Xh]-[%Xh] %dK\n", c->flash_base, c->flash_end, 1 + ((c->flash_end - c->flash_base) >> 10));
+    // PSRAM is not accessible, while flash is being written
+    uint8_t* buffer = (uint8_t*)load_malloc(FLASH_SECTOR_SIZE, 0, false);
+    if (buffer && (size_t)buffer < SRAM_BASE) {
+        gouta("Not enough SRAM\n");
+        vPortFree(buffer);
+        return false;
+    }
+    bool ok = buffer && f_lseek(c->ftmp, 0) == FR_OK;
+    for (size_t addr = c->flash_base; ok && addr < c->flash_end; addr += FLASH_SECTOR_SIZE) {
+        UINT br;
+        ok = f_read(c->ftmp, buffer, FLASH_SECTOR_SIZE, &br) == FR_OK && br;
+        if (ok) {
+            goutf("Erase and write to flash, offset: %Xh\n", addr - XIP_BASE);
+            flash_block(buffer, addr - XIP_BASE);
+            ok = memcmp((const void*)addr, buffer, br) == 0;
+        }
+        if (!ok) {
+            gouta("Failed\n");
+        }
+    }
+    vPortFree(buffer);
+    return ok;
+}
+
+static bool __in_hfa() open_flash_image(load_ctx_t* c) {
+    char* tmp = get_ctx_var(get_cmd_startup_ctx(), TEMP);
+    char* flash_me_file = concat(tmp ? tmp : "", _flash_me);
+    c->ftmp = (FIL*)pvPortMalloc(sizeof(FIL));
+    bool ok = c->ftmp && f_open(c->ftmp, flash_me_file, FA_READ | FA_WRITE | FA_CREATE_ALWAYS) == FR_OK;
+    if (!ok) {
+        goutf("Unable to open file '%s'\n", flash_me_file);
+        vPortFree(c->ftmp);
+        c->ftmp = 0;
+    }
+    vPortFree(flash_me_file);
+    c->flash_base = c->flash_end = (flash_addr + FLASH_SECTOR_SIZE - 1) & ~(FLASH_SECTOR_SIZE - 1);
+    return ok;
+}
+
+static bool __in_hfa() load_image(cmd_ctx_t* ctx, load_ctx_t* c, bool try_to_use_flash) {
+    bootb_ctx_t* bootb_ctx = (bootb_ctx_t*)pvPortCalloc(1, sizeof(bootb_ctx_t));
+    if (!bootb_ctx) {
+        gouta("Not enough RAM\n");
+        return false;
+    }
+    ctx->pboot_ctx = bootb_ctx;
+    c->sections = bootb_ctx->sections = new_list_v(0, (dealloc_fn_ptr_t)sect_entry_deallocator, 0);
+    bool ok = (!try_to_use_flash || open_flash_image(c)) && load_sections(c, bootb_ctx) && (!c->ftmp || flash_image(c));
+    if (c->ftmp) {
+        f_close(c->ftmp);
+        vPortFree(c->ftmp);
+        c->ftmp = 0;
+    }
+    if (!ok) {
+        cleanup_bootb_ctx(ctx);
+    }
+    return ok;
 }
 
 bool __in_hfa() load_app(cmd_ctx_t* ctx) {
@@ -882,268 +777,47 @@ bool __in_hfa() load_app(cmd_ctx_t* ctx) {
         gouta("Unable to load file: NULL\n");
         return false;
     }
-    char * fn = ctx->orig_cmd;
     cleanup_bootb_ctx(ctx);
-    ctx->pboot_ctx = (bootb_ctx_t*)pvPortMalloc(sizeof(bootb_ctx_t));
-    if (!ctx->pboot_ctx) {
-a:
+    bool ok = false;
+    load_ctx_t* c = 0;
+    const size_t free_sz = xPortGetFreeHeapSize();
+    if (free_sz > sizeof(load_ctx_t) + 2048) { // + some reserve for the list of sections
+        c = (load_ctx_t*)pvPortCalloc(1, sizeof(load_ctx_t));
+    }
+    if (!c) {
         gouta("Not enough RAM\n");
-        ctx->ret_code = -1;
-        return false;
-    }
-    bootb_ctx_t* bootb_ctx = ctx->pboot_ctx;
-    memset(bootb_ctx, 0, sizeof(bootb_ctx_t)); // ensure context is empty
-    FIL* f = (FIL*)pvPortMalloc(sizeof(FIL));
-    if (!f) {
-        goto a;
-    }
-    if (f_open(f, fn, FA_READ) != FR_OK) {
-        vPortFree(f);
-        goutf("Unable to open file: '%s'\n", fn);
-        ctx->ret_code = -1;
-        return false;
-    }
-    bool try_to_use_flash = ctx->force_flash;
-    if (!try_to_use_flash) {
-        size_t free_sz = xPortGetFreeHeapSize();
-        if (free_sz < (f->obj.objsize >> 1)) {
+    } else if (f_open(&c->f, ctx->orig_cmd, FA_READ) != FR_OK) {
+        goutf("Unable to open file: '%s'\n", ctx->orig_cmd);
+    } else {
+        bool try_to_use_flash = ctx->force_flash;
+        if (try_to_use_flash) {
+            gouta("Attempt to use flash (Alt+Enter)\n");
+        } else if (free_sz < (f_size(&c->f) >> 1)) {
             try_to_use_flash = true;
             gouta("Attempt to use flash (by size)\n");
             goutf("     free: %d\n", free_sz);
-            goutf(" required: %dK\n", (size_t)(f->obj.objsize >> 11));
+            goutf(" required: %dK\n", (size_t)(f_size(&c->f) >> 11));
         }
-    } else {
-        gouta("Attempt to use flash (Alt+Enter)\n");
-    }
-    elf32_header* pehdr = (elf32_header*)pvPortMalloc(sizeof(elf32_header));
-    if (!pehdr) {
-a1:
-        f_close(f);
-        vPortFree(f);
-        goto a;
-    }
-    UINT rb;
-    if (f_read(f, pehdr, sizeof(elf32_header), &rb) != FR_OK) {
-        goutf("Unable to read an ELF file header: '%s'\n", fn);
-        goto e1;
-    }
-    elf32_shdr* psh = (elf32_shdr*)pvPortMalloc(sizeof(elf32_shdr));
-    if (!psh) {
-a2:
-        vPortFree(pehdr);
-        goto a1;
-    }
-    bool ok = f_lseek(f, pehdr->sh_offset + sizeof(elf32_shdr) * pehdr->sh_str_index) == FR_OK;
-    if (!ok || f_read(f, psh, sizeof(elf32_shdr), &rb) != FR_OK || rb != sizeof(elf32_shdr)) {
-        goutf("Unable to read .shstrtab section header @ %d+%d (read: %d)\n", f_tell(f), sizeof(elf32_shdr), rb);
-        goto e11;
-    }
-    char* symtab = (char*)pvPortMalloc(psh->sh_size);
-    if (!symtab) {
-a3:
-        vPortFree(psh);
-        goto a2;
-    }
-    ok = f_lseek(f, psh->sh_offset) == FR_OK;
-    if (!ok || f_read(f, symtab, psh->sh_size, &rb) != FR_OK || rb != psh->sh_size) {
-        goutf("Unable to read .shstrtab section @ %d+%d (read: %d)\n", f_tell(f), psh->sh_size, rb);
-        goto e2;
-    }
-    f_lseek(f, pehdr->sh_offset);
-    int symtab_off = -1;
-    int strtab_off = -1;
-    UINT symtab_len, strtab_len = 0;
-    while ((symtab_off < 0 || strtab_off < 0) && f_read(f, psh, sizeof(elf32_shdr), &rb) == FR_OK && rb == sizeof(elf32_shdr)) { 
-        if(psh->sh_type == 2 && 0 == strcmp(symtab + psh->sh_name, ".symtab")) {
-            symtab_off = psh->sh_offset;
-            symtab_len = psh->sh_size;
+        ok = load_image(ctx, c, try_to_use_flash);
+        if (!ok && c->too_far && !try_to_use_flash && butter_psram_size) {
+            gouta("Attempt to use PSRAM\n");
+            c->psram = true;
+            c->too_far = false;
+            ok = load_image(ctx, c, false);
         }
-        if(psh->sh_type == 3 && 0 == strcmp(symtab + psh->sh_name, ".strtab")) {
-            strtab_off = psh->sh_offset;
-            strtab_len = psh->sh_size;
-        }
+        f_close(&c->f);
     }
-    if (symtab_off < 0 || strtab_off < 0) {
-        goutf("Unable to find .strtab/.symtab sections\n");
-        goto e2;
-    }
-    f_lseek(f, strtab_off);
-    char* strtab = (char*)pvPortMalloc(strtab_len);
-    if (!strtab) {
-a4:
-        vPortFree(symtab);
-        goto a3;
-    }
-    if (f_read(f, strtab, strtab_len, &rb) != FR_OK || rb != strtab_len) {
-        goutf("Unable to read .strtab section\n");
-        goto e3;
-    }
-    f_lseek(f, symtab_off);
-    elf32_sym* psym = pvPortMalloc(sizeof(elf32_sym));;
-    if (!psym) {
-a5:
-        vPortFree(strtab);
-        goto a4;
-    }
-    uint32_t _init_idx = 0xFFFFFFFF;
-    uint32_t _fini_idx = 0xFFFFFFFF;
-    uint32_t main_idx = 0xFFFFFFFF;
-    uint32_t req_idx = 0xFFFFFFFF;
-    uint32_t sig_idx = 0xFFFFFFFF;
-    uint32_t w_init_idx = 0xFFFFFFFF;
-    uint32_t w_fini_idx = 0xFFFFFFFF;
-
-    load_sec_ctx* pctx = (load_sec_ctx*)pvPortCalloc(1, sizeof(load_sec_ctx));
-    if (!pctx) {
-a6:
-        vPortFree(psym);
-        goto a5;
-    }
-    pctx->f2 = f;
-    pctx->pehdr = pehdr;
-    pctx->symtab_off = symtab_off;
-    pctx->psym = psym;
-    pctx->pstrtab = strtab;
-    pctx->sections_lst = new_list_v(0, sect_entry_deallocator, 0);
-    for (uint32_t i = 0; i < symtab_len / sizeof(elf32_sym); ++i) {
-        if (f_read(f, psym, sizeof(elf32_sym), &rb) != FR_OK || rb != sizeof(elf32_sym)) {
-            goutf("Unable to read .symtab section #%d\n", i);
-            break;
-        }
-        if (psym->st_info == STR_TAB_GLOBAL_FUNC) {
-            char* gfn = strtab + psym->st_name;
-            if (0 == strcmp("_init", gfn)) {
-                _init_idx = i;
-            } else if (0 == strcmp("__required_m_api_verion", gfn)) {
-                req_idx = i;
-            } else if (0 == strcmp("_fini", gfn)) {
-                _fini_idx = i;
-            } else if (0 == strcmp("main", gfn)) {
-                main_idx = i;
-            } else if (0 == strcmp("signal", gfn)) {
-                sig_idx = i;
-            }
-        }
-        if (psym->st_info == STR_TAB_WEAK_FUNC) {
-            char* gfn = strtab + psym->st_name;
-            if (0 == strcmp("_init", gfn)) {
-                w_init_idx = i;
-            } else if (0 == strcmp("_fini", gfn)) {
-                w_fini_idx = i;
-            }
-        }
-    }
-    if(try_to_use_flash && !lst) {
-        lst = new_list_v(0, 0, 0);
-    }
-    if (_init_idx == 0xFFFFFFFF && w_init_idx != 0xFFFFFFFF) _init_idx = w_init_idx;
-    if (_fini_idx == 0xFFFFFFFF && w_fini_idx != 0xFFFFFFFF) _fini_idx = w_fini_idx;
-    bootb_ctx->req_ver_fn = load_sec2mem_wrapper(pctx, req_idx, try_to_use_flash);
-    bootb_ctx->_init_fn   = load_sec2mem_wrapper(pctx, _init_idx, try_to_use_flash);
-    bootb_ctx->main_fn    = load_sec2mem_wrapper(pctx, main_idx, try_to_use_flash);
-    bootb_ctx->_fini_fn   = load_sec2mem_wrapper(pctx, _fini_idx, try_to_use_flash);
-    bootb_ctx->sig_fn     = load_sec2mem_wrapper(pctx, sig_idx, try_to_use_flash);
-    if(try_to_use_flash) {
-        node_t* n = lst->first;
-        uint32_t min_addr = 0xFFFFFFFF;
-        uint32_t max_addr = 0;
-        while(n) {
-            to_flash_rec_t* tf = (to_flash_rec_t*)n->data;
-            if ( min_addr > tf->offset + M_OS_APP_TABLE_BASE ) min_addr = tf->offset + M_OS_APP_TABLE_BASE;
-            if ( max_addr < tf->offset + M_OS_APP_TABLE_BASE + tf->size ) max_addr = tf->offset + M_OS_APP_TABLE_BASE + tf->size;
-            n = n->next;
-        }
-        delete_list(lst);
-        lst = 0;
-
-        goutf("Going to flash: [%p]-[%p] %dK (%d pages)\n", min_addr, max_addr, 1 + ((max_addr - min_addr) >> 10), 1 + ((max_addr - min_addr) >> 12));
-        if (xPortGetFreeHeapSize() < (FLASH_SECTOR_SIZE + 511)) {
-            goutf("WARN: free_sz: %d; required: %d\n", xPortGetFreeHeapSize(), (FLASH_SECTOR_SIZE + 511));
-            goto e8;
-        }
-        char* alloc = (char*)pvPortCalloc(1, FLASH_SECTOR_SIZE + 511);
-        if (!alloc) {
-    a7:
-            vPortFree(pctx);
-            goto a6;
-        }
-        char* buffer = (char*)((uint32_t)(alloc + 511) & 0xFFFFFE00); // align 512
-        char* tmp = get_ctx_var(get_cmd_startup_ctx(), TEMP);
-        if(!tmp) tmp = "";
-        size_t cdl = strlen(tmp);
-        char * flash_me_file = concat(tmp, _flash_me);
-        if (!flash_me_file) {
-    a8:
-            vPortFree(alloc);
-            goto a7;
-        }
-        FIL* f = (FIL*)pvPortMalloc(sizeof(FIL));
-        if (!f) {
-            vPortFree(flash_me_file);
-            goto a8;
-        }
-        if ( FR_OK != f_open(f, flash_me_file, FA_READ) ) {
-            goutf("Unable to open file '%s'\n", flash_me_file);
-            goto e5;
-        }
-        for (uint32_t addr = min_addr; addr < max_addr; addr += FLASH_SECTOR_SIZE) {
-            size_t target_offset = addr - M_OS_APP_TABLE_BASE;
-            // goutf("seek file '%s' to %d\n", flash_me_file, target_offset);
-            if ( FR_OK != f_lseek(f, target_offset) ) {
-                goutf("Unable to seek file '%s' to %d\n", flash_me_file, target_offset);
-                goto e4;
-            }
-            UINT br;
-            // goutf("read %d bytes from file '%s'\n", FLASH_SECTOR_SIZE, flash_me_file);
-            memset(buffer, 0, FLASH_SECTOR_SIZE);
-            if ( FR_OK != f_read(f, buffer, FLASH_SECTOR_SIZE, &br) || !br ) {
-                goutf("Unable to read %d bytes from file '%s'\n", FLASH_SECTOR_SIZE, flash_me_file);
-                goto e4;
-            }
-            uint32_t flash_target_offset = addr - XIP_BASE;
-            goutf("Erase and write to flash, offset: %ph\n", flash_target_offset);
-            flash_block(buffer, flash_target_offset);
-        }
-        // gouta("Done\n");
-    e4:
-        f_close(f);
-    e5:
-        vPortFree(flash_me_file);
-        vPortFree(alloc);
-    }
-e8:
-    vPortFree(psym);
-e3:
-    vPortFree(strtab);
-e2:
-    vPortFree(symtab);
-e11:
-    vPortFree(psh);
-e1:
-    vPortFree(pehdr);
-    f_close(f);
-    vPortFree(f);
-    bootb_ctx->sections = pctx->sections_lst;
-/*
-    goutf("Sections read:     %u\n", pctx->total_sections_read);
-    goutf("Sections loaded:   %u\n", pctx->total_sections_loaded);
-    goutf("Memory allocated:  %u bytes (%u KB)\n", pctx->total_memory_allocated, pctx->total_memory_allocated >> 10);
-*/
-    vPortFree(pctx);
-    #if DEBUG_APP_LOAD
-///    debug_sections(bootb_ctx->sect_entries);
-    goutf("[%p][%p][%p][%p]\n", bootb_ctx->req_ver_fn, bootb_ctx->_init_fn, bootb_ctx->main_fn, bootb_ctx->_fini_fn);
-    #endif
-    if (bootb_ctx->main_fn == 0) {
-        goutf("'main' global function is not found in (or failed to load from) the '%s' elf-file\n", fn);
+    vPortFree(c);
+    if (!ok) {
+        goutf("Failed to load '%s'\n", ctx->orig_cmd);
         ctx->ret_code = -1;
         return false;
     }
+    #if DEBUG_APP_LOAD
+    goutf("[%p][%p][%p][%p]\n", ctx->pboot_ctx->req_ver_fn, ctx->pboot_ctx->_init_fn, ctx->pboot_ctx->main_fn, ctx->pboot_ctx->_fini_fn);
+    #endif
     ctx->stage = LOAD;
-    if (ctx->next) {
-        if (!load_app(ctx->next)) return false;
-    }
-    return true;
+    return !ctx->next || load_app(ctx->next);
 }
 
 volatile bootb_sig_ptr_t bootb_sync_signal = NULL;
@@ -1477,7 +1151,7 @@ void __in_hfa() vCmdTask(void *pv) {
                    // while(!__getch());
                     // goutf("Exec passed for: %s\n", ctx->orig_cmd);
                 } else {
-                    goutf("Unable to execute command: '%s' (failed to load it)\n", ctx->orig_cmd);
+                    vTaskDelay(3000); // the screen may be redrawn by COMSPEC
                     ctx->stage = INVALIDATED;
                     goto e;
                 }

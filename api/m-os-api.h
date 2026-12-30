@@ -250,6 +250,7 @@ typedef struct {
     char* del_addr;
     char* prg_addr;
     uint16_t sec_num;
+    uint32_t size;
 } sect_entry_t;
 
 typedef int (*bootb_req_ver_ptr_t)( void );

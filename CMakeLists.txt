@@ -64,7 +64,7 @@ set(FLASH_SIZE 16384)
 set(FIRMWARE_OFFSET 64)
 
 if(NOT MOS_VERSION)
-set(MOS_VERSION "2.3.4")
+set(MOS_VERSION "2.3.5")
 endif ()
 
 include(pico_sdk_import.cmake)

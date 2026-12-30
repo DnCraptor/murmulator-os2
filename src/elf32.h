@@ -22,6 +22,21 @@ extern "C" {
 
 #define PT_LOAD 0x00000001u
 
+#define ET_REL 1
+
+// special section indexes of a symbol
+#define SHN_UNDEF 0
+#define SHN_LORESERVE 0xFF00
+
+// Relocations for Cortex-M0+ (ARMv6-M) and Cortex-M33 (ARMv8-M)
+#define R_ARM_ABS32 2
+#define R_ARM_REL32 3
+#define R_ARM_THM_CALL 10
+#define R_ARM_THM_JUMP24 30
+#define R_ARM_TARGET1 38 // the same as R_ARM_ABS32
+#define R_ARM_THM_MOVW_ABS_NC 47
+#define R_ARM_THM_MOVT_ABS 48
+
 #pragma pack(push, 1)
 struct elf_header {
     uint32_t    magic;

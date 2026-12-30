@@ -402,6 +402,9 @@ static cmd_ctx_t* prep_ctx(
         child->std_in  = parent->std_in;
         child->std_out = parent->std_out;
         child->std_err = parent->std_err;
+        if (child->std_in) share_std(child->std_in);
+        if (child->std_out && child->std_out != child->std_err) share_std(child->std_out);
+        if (child->std_err) share_std(child->std_err);
     }
 
     /* --- build environment --- */
@@ -677,7 +680,10 @@ int __posix_spawn(
         remove_ctx(child);
         return err;
     }
-    xTaskCreate(vProcessTask, child->argv[0], child->stack_size, child, configMAX_PRIORITIES - 1, 0);
+    if (pdPASS != xTaskCreate(vProcessTask, child->argv[0], child->stack_size, child, configMAX_PRIORITIES - 1, 0)) {
+        remove_ctx(child);
+        return ENOMEM;
+    }
 
     if (pid_out)
         *pid_out = (pid_t)child->pid;

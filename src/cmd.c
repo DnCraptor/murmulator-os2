@@ -69,6 +69,23 @@ cmd_ctx_t* __in_hfa() clone_ctx(cmd_ctx_t* src) {
     return res;
 }
 
+// std_in, std_out and std_err may be shared with the child processes (see __posix_spawn), so the last one closes the file
+void __in_hfa() share_std(FIL* f) {
+    vTaskSuspendAll();
+    ++f->pending_descriptors;
+    xTaskResumeAll();
+}
+static void __in_hfa() close_std(FIL* f) {
+    vTaskSuspendAll();
+    const bool shared = f->pending_descriptors > 0;
+    if (shared) --f->pending_descriptors;
+    xTaskResumeAll();
+    if (!shared) {
+        f_close(f);
+        vPortFree(f);
+    }
+}
+
 void cleanup_pfiles(cmd_ctx_t* ctx);
 void __in_hfa() cleanup_ctx(cmd_ctx_t* src) {
     // goutf("cleanup_ctx: [%p]\n", src);
@@ -85,21 +102,18 @@ void __in_hfa() cleanup_ctx(cmd_ctx_t* src) {
         src->orig_cmd = 0;
     }
     if (src->std_in) {
-        f_close(src->std_in);
-        vPortFree(src->std_in);
+        close_std(src->std_in);
         src->std_in = 0;
     }
     if (src->std_out) {
         if (src->std_err == src->std_out) {
             src->std_err = 0;
         }
-        f_close(src->std_out);
-        vPortFree(src->std_out);
+        close_std(src->std_out);
         src->std_out = 0;
     }
     if (src->std_err) {
-        f_close(src->std_err);
-        vPortFree(src->std_err);
+        close_std(src->std_err);
         src->std_err = 0;
     }
     src->detached = false;
@@ -129,9 +143,9 @@ void __in_hfa() remove_ctx(cmd_ctx_t* src) {
     if (src->orig_cmd) {
         vPortFree(src->orig_cmd);
     }
-    if (src->std_in) { f_close(src->std_in); vPortFree(src->std_in); }
-    if (src->std_out && src->std_out != src->std_err) { f_close(src->std_out); vPortFree(src->std_out); }
-    if (src->std_err) { f_close(src->std_err); vPortFree(src->std_err); }
+    if (src->std_in) close_std(src->std_in);
+    if (src->std_out && src->std_out != src->std_err) close_std(src->std_out);
+    if (src->std_err) close_std(src->std_err);
     if (src->vars) {
         for (size_t i = 0; i < src->vars_num; ++i) {
             if (src->vars[i].key) {
