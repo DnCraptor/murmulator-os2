@@ -1,8 +1,10 @@
 #pragma once
 #include <stdbool.h>
 #include <inttypes.h>
+#include "ff.h"
 
-uint32_t init_vram(char*);
+FRESULT init_vram(const char* cfg);
+/// 0 - there is no swap, or it is switched off after an error of SD-card
 uint32_t swap_size();
 uint32_t swap_base_size();
 uint8_t* swap_base();
@@ -17,6 +19,3 @@ uint32_t ram_page_read32(uint32_t addr32);
 void ram_page_write(uint32_t addr32, uint8_t value);
 void ram_page_write16(uint32_t addr32, uint16_t value);
 void ram_page_write32(uint32_t addr32, uint32_t value);
-
-void read_vram_block(char* dst, uint32_t file_offset, uint32_t sz);
-void flush_vram_block(const char* src, uint32_t file_offset, uint32_t sz);

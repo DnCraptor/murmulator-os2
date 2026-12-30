@@ -1525,11 +1525,11 @@ int __in_hfa() __renameat(int dfd1, const char * f1, int dfd2, const char * f2) 
     init_pfiles(ctx);
     vTaskSuspendAll();
     char* path = __realpathat(dfd1, f1, 0, AT_SYMLINK_NOFOLLOW);
-	if (!path) { return -1; }
+	if (!path) { xTaskResumeAll(); return -1; }
     uint32_t hash = get_hash(path);
     posix_link_t* lnk = lookup_exact(hash, path);
     char* path2 = __realpathat(dfd2, f2, 0, AT_SYMLINK_NOFOLLOW);
-	if (!path2) { vPortFree(path); return -1; }
+	if (!path2) { xTaskResumeAll(); vPortFree(path); return -1; }
     /// TODO: POSIX rename() допускает переименование каталогов (если f2 указывает на существующий каталог, то поведение зависит от того, пуст ли он).
     FRESULT fr = f_rename(path, path2);
     if (fr != FR_OK) {

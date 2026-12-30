@@ -3647,6 +3647,32 @@ FRESULT  __in_hfa() f_mount (
 }
 
 /*-----------------------------------------------------------------------*/
+/* The swap file is always opened, nobody should change it               */
+/*-----------------------------------------------------------------------*/
+DWORD swap_sclust;	/* Top cluster of the swap file, 0 - swap is off */
+
+static FRESULT __in_hfa() chk_swap (	/* FR_OK or FR_LOCKED */
+	DIR* dp			/* Directory object pointing the found file */
+)
+{
+	FATFS *fs = dp->obj.fs;
+	DWORD cl;
+
+#if FF_FS_EXFAT
+	if (fs->fs_type == FS_EXFAT) {
+		cl = ld_dword(fs->dirbuf + XDIR_FstClus);
+	} else
+#endif
+	{
+		cl = ld_clust(fs, dp->dir);
+	}
+	return cl != 0 && cl == swap_sclust ? FR_LOCKED : FR_OK;
+}
+
+
+
+
+/*-----------------------------------------------------------------------*/
 /* Open or Create a File                                                 */
 /*-----------------------------------------------------------------------*/
 inline static FRESULT __always_inline(_f_open) (
@@ -3685,6 +3711,9 @@ inline static FRESULT __always_inline(_f_open) (
 				res = chk_lock(&dj, (mode & ~FA_READ) ? 1 : 0);		/* Check if the file can be used */
 			}
 #endif
+			else if (mode & ~FA_READ) {
+				res = chk_swap(&dj);
+			}
 		}
 		/* Create or Open a file */
 		if (mode & (FA_CREATE_ALWAYS | FA_OPEN_ALWAYS | FA_CREATE_NEW)) {
@@ -5053,6 +5082,8 @@ FRESULT  __in_hfa() f_unlink (
 			} else {
 				if (dj.obj.attr & AM_RDO) {
 					res = FR_DENIED;		/* Cannot remove R/O object */
+				} else {
+					res = chk_swap(&dj);
 				}
 			}
 			if (res == FR_OK) {
@@ -5219,6 +5250,7 @@ FRESULT  __in_hfa() f_rename (
 		INIT_NAMBUF(fs);
 		res = follow_path(&djo, path_old);			/* Check old object */
 		if (res == FR_OK && (djo.fn[NSFLAG] & (NS_DOT | NS_NONAME))) res = FR_INVALID_NAME;	/* Check validity of name */
+		if (res == FR_OK) res = chk_swap(&djo);
 #if FF_FS_LOCK != 0
 		if (res == FR_OK) {
 			res = chk_lock(&djo, 2);

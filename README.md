@@ -1,5 +1,5 @@
 # murmulator-os
-Murmulator OS v.2.3.7<br/>
+Murmulator OS v.2.3.8<br/>
 
 # Hardware needed
 Raspberry Pi Pico 2 (RP2350)<br/>
@@ -46,8 +46,8 @@ cat / type [file] - type file. Use Ctrl+C to interrupt.<br/>
 rmdir [dir] - remove directory (recurive)<br/>
 elfinfo [file] - provide .elf file info<br/>
 psram - provide some psram info. Use Ctrl+C to interrupt.<br/>
-swap - provide some swap info. Use Ctrl+C to interrupt.<br/>
-sram - reference speed of swap base SRAM. Use Ctrl+C to interrupt.<br/>
+swap - settings, speed and errors of swap, its content is overwritten. Use Ctrl+C to interrupt.<br/>
+sram - reference speed of SRAM (and of Butter-PSRAM, if any), to compare with `psram` and `swap`. Use Ctrl+C to interrupt.<br/>
 cpu - show current CPU freq. and core voltage, `cpu NNN [V]` - change freq. to NNN MHz (and the core voltage, e.g. 1.60), `cpu -v V` - change the core voltage only (V: 1.60, 1600 or auto). Video keeps its dividers until restart, so prefer CPU= / VREG= in config.sys<br/>
 mem - show current memory state<br/>
 set - show or set environment variables<br/>
@@ -92,7 +92,7 @@ tcc - C-compiler (TinyCC)<br/>
 # M-OS system variables
 CD - current directory, file names are counted from it, if they are not started by `/`<br/>
 BASE - base directory with commands implementations<br/>
-SWAP - swap settings<br/>
+SWAP - swap settings: file, its size, size of the part in SRAM and size of the page. `SWAP=/tmp/pagefile.sys 1M 64K 4K` is the default, the sizes can be omitted. The page is 512, 1K, 2K, 4K, 8K, 16K or 32K, the other sizes are multiples of it, there are up to 32767 pages. `SWAP=NO` - without swap. A reason, why swap is off, is shown at the start. The file cannot be changed or removed while swap is on. After an error of the SD-card swap is switched off till reboot<br/>
 COMSPEC - a path to command interpretator<br/>
 PATH - list of directories to lookup for applications (after BASE and CD)<br/>
 Directories in the config.sys are counted from the root of SD-card.<br/>

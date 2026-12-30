@@ -18,6 +18,7 @@
 extern "C" {
 #include "ps2.h"
 #include "ff.h"
+#include "f_util.h"
 #include "usb.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -260,16 +261,6 @@ void __time_critical_func(render_core)() {
     __unreachable();
 }
 
-inline static void tokenizeCfg(char* s, size_t sz) {
-    size_t i = 0;
-    for (; i < sz; ++i) {
-        if (s[i] == '=' || s[i] == '\n' || s[i] == '\r') {
-            s[i] = 0;
-        }
-    }
-    s[i] = 0;
-}
-
 static const char SD[] = "SD";
 static const char CD[] = "CD"; // current directory 
 static const char BASE[] = "BASE"; 
@@ -282,6 +273,7 @@ static const char ctmp[] = "/tmp";
 static const char ccmd[] = "/mos2/cmd";
 
 static bool skip_firmware = false;
+static FRESULT swap_res = FR_OK; // the video is not started yet, when config.sys is processed; it is shown by info()
 
 static void __always_inline check_firmware() {
     if (skip_firmware
@@ -356,112 +348,91 @@ static void load_config_sys() {
     UINT br;
     char* buff = open_config(&br);
     if (buff) {
-        tokenizeCfg(buff, br);
-        char *t = buff;
-        while (t - buff < br) {
-            // goutf("%s\n", t);
+        const char* end = buff + br;
+        for (char *t = buff, *next; t < end; t = next) { // KEY=value
+            for (next = t; *next && *next != '\r' && *next != '\n'; ++next);
+            *next++ = 0;
+            char* v = strchr(t, '=');
+            if (!v || !v[1]) continue;
+            *v++ = 0;
             if (strcmp(t, PATH) == 0) {
-                t = next_token(t);
-                set_ctx_var(ctx, PATH, t);
+                set_ctx_var(ctx, PATH, v);
             } else if (strcmp(t, TEMP) == 0) {
-                t = next_token(t);
-                set_ctx_var(ctx, TEMP, t);
-                f_mkdir(t);
+                set_ctx_var(ctx, TEMP, v);
+                f_mkdir(v);
                 b_temp = true;
             } else if (strcmp(t, COMSPEC) == 0) {
-                t = next_token(t);
-                set_ctx_var(ctx, COMSPEC, t);
+                set_ctx_var(ctx, COMSPEC, v);
             } else if (strcmp(t, SWAP) == 0) {
-                t = next_token(t);
-                init_vram(t);
+                swap_res = init_vram(v);
                 b_swap = true;
             } else if (strcmp(t, "GMODE") == 0) { // TODO: FONT
-                t = next_token(t);
-                int mode = atoi(t);
+                int mode = atoi(v);
                 graphics_set_mode(mode);
             } else if (strcmp(t, "DRIVER") == 0) {
-                t = next_token(t);
                 if (!boot_drv_override) {
-                    if(strcmp(t, "HDMI") == 0) {
+                    if(strcmp(v, "HDMI") == 0) {
 #ifdef HDMI
                         override_drv = HDMI_DRV;
 #endif
                     }
-                    else if(strcmp(t, "VGA") == 0) {
+                    else if(strcmp(v, "VGA") == 0) {
                         override_drv = VGA_DRV;
                     }
                     // TODO:
                 }
             } else if (strcmp(t, "CPU") == 0) {
-                t = next_token(t);
-                int cpu = atoi(t);
+                int cpu = atoi(v);
                 if (cpu > 123 && cpu < 1000) {
                     set_overclocking(cpu * 1000); // target, applied with the voltage at the end
                 }
             } else if (strcmp(t, "VREG") == 0) {
                 // core voltage: "1.60" (V), "1600" (mV), "AUTO" or an old style vreg_voltage index
-                t = next_token(t);
-                set_vreg_mv(parse_vreg_mv(t));
+                set_vreg_mv(parse_vreg_mv(v));
             } else if (!new_flash_timings && strcmp(t, "FLASH") == 0) {
-                t = next_token(t);
-                int new_flash_mhz = atoi(t);
+                int new_flash_mhz = atoi(v);
                 if (flash_mhz != new_flash_mhz) {
                     flash_mhz = new_flash_mhz;
                     flash_timings();
                 }
             } else if (strcmp(t, "FLASH_T") == 0) {
-                t = next_token(t);
                 char *endptr;
-                new_flash_timings = (uint)strtol(t, &endptr, 16);
+                new_flash_timings = (uint)strtol(v, &endptr, 16);
                 if (*endptr == 0 && qmi_hw->m[0].timing != new_flash_timings) {
                     flash_timings();
                 }
             } else if (!new_psram_timings && strcmp(t, "PSRAM") == 0) {
-                t = next_token(t);
-                int new_psram_mhz = atoi(t);
+                int new_psram_mhz = atoi(v);
                 if (psram_mhz != new_psram_mhz) {
                     psram_mhz = new_psram_mhz;
                     psram_timings();
                 }
             } else if (strcmp(t, "PSRAM_T") == 0) {
-                t = next_token(t);
                 char *endptr;
-                new_psram_timings = (uint)strtol(t, &endptr, 16);
+                new_psram_timings = (uint)strtol(v, &endptr, 16);
                 if (*endptr == 0 && qmi_hw->m[1].timing != new_psram_timings) {
                     psram_timings();
                 }
             } else if (strcmp(t, "STACK") == 0) {
-                t = next_token(t);
-                set_ctx_var(ctx, "STACK", t);
-                default_stack = atoi(t) >> 2;
+                set_ctx_var(ctx, "STACK", v);
+                default_stack = atoi(v) >> 2;
             } else if (strcmp(t, BASE) == 0) {
-                t = next_token(t);
-                set_ctx_var(ctx, BASE, t);
-                f_mkdir(t);
+                set_ctx_var(ctx, BASE, v);
+                f_mkdir(v);
                 b_base = true;
             } else if (strcmp(t, CD) == 0) {
-                t = next_token(t);
-                cd = t;
-                f_mkdir(t);
+                cd = v;
+                f_mkdir(v);
             } else {
-                char* k = copy_str(t);
-                t = next_token(t);
-                set_ctx_var(ctx, k, t);
+                set_ctx_var(ctx, t, v);
             }
-            t = next_token(t);
         }
     }
     set_ctx_var(ctx, CD, cd);
     if (buff) vPortFree(buff);
     if (!b_temp) f_mkdir(ctmp);
     if (!b_base) f_mkdir(MOS);
-    if (!b_swap) {
-        char* t1 = "/tmp/pagefile.sys 1M 64K 4K";
-        char* t2 = (char*)pvPortMalloc(strlen(t1) + 1);
-        strcpy(t2, t1);
-        init_vram(t2);
-        vPortFree(t2);
-    }
+    if (!b_swap) swap_res = init_vram("/tmp/pagefile.sys");
     // CPU= / VREG= are applied by vPostInit after the video is started (see there)
 }
 
@@ -795,9 +766,11 @@ void __in_hfa() info(bool with_sd) {
     goutf("SDCARD %d FATs; %d free clusters (%d KB each)\n",
           fs->n_fats, f_getfree32(fs), fs->csize >> 1
     );
-    goutf("SWAP %d MB; RAM: %d KB; pages index: %d x %d KB\n",
-          swap_size() >> 20, swap_base_size() >> 10, swap_pages(), swap_page_size() >> 10
-    );
+    if (swap_size()) {
+        goutf("SWAP %d KB; RAM: %d x %d bytes\n", swap_size() >> 10, swap_pages(), swap_page_size());
+    } else if (swap_res != FR_OK) {
+        goutf("SWAP is off: %s (%d)\n", FRESULT_str(swap_res), swap_res);
+    }
     goutf("VRAM %d KB; video mode: %d x %d x %d bit\n",
           get_buffer_size() >> 10, get_screen_width(), get_screen_height(), get_console_bitness()
     );
