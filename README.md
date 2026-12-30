@@ -1,5 +1,5 @@
 # murmulator-os
-Murmulator OS v.2.5.2<br/>
+Murmulator OS v.2.5.3<br/>
 
 # Hardware needed
 Raspberry Pi Pico 2 (RP2350)<br/>
@@ -174,6 +174,6 @@ FLASH_T=60007404<br/>
 PSRAM_T=605E4505<br/>
 
 # TODO
-- [ ] Builds of v.2.5.2 are not tested on hardware
+- [ ] Builds of v.2.5.3 are not tested on hardware
 - [ ] PSRAM is not supported on Olimex RP2040-PICO-PC
 - [ ] NES gamepad is not supported on Pimoroni Pico DV

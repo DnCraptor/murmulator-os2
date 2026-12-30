@@ -57,7 +57,7 @@ set(FLASH_SIZE 16384)
 set(FIRMWARE_OFFSET 64)
 
 if(NOT MOS_VERSION)
-set(MOS_VERSION "2.5.2")
+set(MOS_VERSION "2.5.3")
 endif ()
 
 include(pico_sdk_import.cmake)
@@ -362,7 +362,7 @@ elseif (PICO_PC)
         PSRAM_PIN_MOSI=3 # not implemented
         PSRAM_PIN_MISO=3 # not implemented
 
-        WAV_IN_PIO=14
+        # there is no WAV_IN_PIO: GPIO14 is a pin of HDMI (TMDS0)
         
         PWM_PIN0=27
         PWM_PIN1=28

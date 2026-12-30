@@ -1,5 +1,5 @@
 # murmulator-os
-Murmulator OS v.2.5.2<br/>
+Murmulator OS v.2.5.3<br/>
 
 # Hardware needed
 Raspberry Pi Pico 2 (RP2350)<br/>

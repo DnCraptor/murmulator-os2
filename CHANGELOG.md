@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.3 - 2026-12-30
+M-API v.30
+- Olimex RP2040-PICO-PC (PCp2): one of the HDMI pins (GP14) was switched to the sound input after the start of the video.
+
 ## 2.5.2 - 2026-12-30
 M-API v.30
 - Pimoroni Pico DV (DVp2): sound is on the I2S DAC of the board, it was PWM on the same pins. NES gamepad is switched off there, it used pins of the DAC.
