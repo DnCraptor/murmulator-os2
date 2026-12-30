@@ -76,6 +76,7 @@ dhrystone [n] [kHz] - small performance test (see: https://github.com/DnCraptor/
 whetstone [n] - MIPS (whetstone) double precision performance test (see: https://github.com/DnCraptor/arm_benchmarks)<br/>
 linpack [n] - Kflops single precision performance test (see: https://github.com/DnCraptor/arm_benchmarks)<br/>
 tcc - C-compiler (TinyCC)<br/>
+fkas [-o output] [input.s] - Thumb-1 assembler for the output of GCC 2.95, makes an object file or an application, see [apps/fkas](apps/fkas/README.md)<br/>
 <br/>
 [cmd] &gt; [file] - output redirection to file<br/>
 [ENTER] - start command / flash and run .uf2 file in "demo" format (NESPAD [A] button in mc)<br/>

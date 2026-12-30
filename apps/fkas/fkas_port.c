@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Build the pinned upstream assembler with the minimal native DOS libc. */
+/* Build the pinned upstream assembler with the minimal M-OS libc. */
 #include <ctype.h>
 #include <limits.h>
 #include <stdint.h>
@@ -73,5 +73,5 @@ static void *fkas_checked_realloc(void *p, size_t size)
     return q;
 }
 #define realloc fkas_checked_realloc
-#include "fkas.c"
+#include "fkas_static.c"
 #undef realloc

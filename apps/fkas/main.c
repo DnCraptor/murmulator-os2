@@ -6,21 +6,6 @@
 #include "fkas.h"
 #include "standalone.h"
 
-#ifndef FKAS_HOST
-#include "native_process.h"
-#include "dos_api_version.h"
-/* The upstream assembler keeps a 1024-entry hash table on the stack. */
-#define FKAS_STACK_SIZE (32u * 1024u)
-static native_dos_process_requirements requirements = {
-    .struct_size = sizeof(native_dos_process_requirements),
-    .native_stack_size = FKAS_STACK_SIZE,
-};
-native_dos_process_requirements *__native_dos_process_requirements(void)
-{
-    return &requirements;
-}
-#endif
-
 static int same_path(const char *a, const char *b)
 {
     for (;;) {
@@ -46,12 +31,15 @@ static char *read_source(const char *name)
     size_t n = (size_t)end;
     s = malloc(n + 1);
     if (!s) goto done;
-    if (fread(s, 1, n, f) != n || memchr(s, 0, n)) {
+    if (fread(s, 1, n, f) != n) {
         free(s); s = NULL; goto done;
     }
-    /* DOS editors and cc1 may use CRLF; upstream fkas expects LF. */
+    /* Text from a PC may use CRLF; upstream fkas expects LF. */
     size_t w = 0;
     for (size_t i = 0; i < n; ++i) {
+        if (!s[i]) { /* not a text */
+            free(s); s = NULL; goto done;
+        }
         if (s[i] == '\r') {
             if (i + 1 < n && s[i + 1] == '\n') continue;
             s[w++] = '\n';
@@ -86,9 +74,6 @@ int main(int argc, char **argv)
     if (!in) return usage();
     if (!out) out = standalone ? "a.elf" : "a.o";
     if (same_path(in, out)) { puts("fkas: input and output must differ"); return 1; }
-#ifndef FKAS_HOST
-    dos_malloc_set_policy(DOS_MALLOC_POLICY_MESSAGE_EXIT);
-#endif
     char *src = read_source(in);
     if (!src) { printf("fkas: cannot read assembly: %s\n", in); return 1; }
     uint8_t *obj = NULL;
@@ -97,7 +82,7 @@ int main(int argc, char **argv)
     int rc = fkas_assemble(src, in, &obj, &bytes, &errors);
     free(src);
     if (rc || !obj) {
-        puts(errors ? errors : "fkas: assembly failed");
+        fputs(errors ? errors : "fkas: assembly failed\n", stdout);
         free(errors); free(obj); return 1;
     }
     free(errors);
