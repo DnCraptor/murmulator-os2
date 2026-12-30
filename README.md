@@ -174,6 +174,9 @@ FLASH_T=60007404<br/>
 PSRAM_T=605E4505<br/>
 
 # TODO
-- [ ] Builds of v.2.5.3 are not tested on hardware
+- [x] v.2.5.3 on Murmulator 2.0 (m2p2): start, HDMI with `hdmi.drv` (text and 320x240 graphics), SD-card, Butter-PSRAM, 504 MHz
+- [ ] v.2.5.3 on Murmulator 2.0 (m2p2): sound, VGA, RGB and TFT are not tested on hardware
+- [ ] v.2.5.3 for other boards (m1p2, z0p2, PCp2, DVp2) is not tested on hardware
+- [ ] Message about a missing file of the video driver does not say, that the file is not found
 - [ ] PSRAM is not supported on Olimex RP2040-PICO-PC
 - [ ] NES gamepad is not supported on Pimoroni Pico DV
