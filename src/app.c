@@ -878,7 +878,7 @@ void __in_hfa() exec_sync(cmd_ctx_t* ctx) {
     #endif
     bootb_sync_signal = bootb_ctx->sig_fn;
     int res = bootb_ctx->main_fn ? bootb_ctx->main_fn(ctx->argc, ctx->argv) : -3;
-    bootb_sync_signal = NULL;
+    if (bootb_sync_signal == bootb_ctx->sig_fn) bootb_sync_signal = NULL; // it may belong to other application already
     #if DEBUG_APP_LOAD
     goutf("EXEC RET_CODE: %d -> _fini: %p(%p)\n", res, bootb_ctx->_fini_fn, bootb_ctx->_fini_ctx);
     #endif
@@ -892,39 +892,79 @@ void __in_hfa() exec_sync(cmd_ctx_t* ctx) {
     ctx->ret_code = res;
 }
 
+// Handlers in the code of the application can't be called after its end
+static bool __in_hfa() is_app_fn(const cmd_ctx_t* ctx, const void* fn) {
+    if (!fn || !ctx->pboot_ctx || !ctx->pboot_ctx->sections) return false;
+    for (node_t* n = ctx->pboot_ctx->sections->first; n; n = n->next) {
+        const sect_entry_t* se = (const sect_entry_t*)n->data;
+        if ((uint32_t)fn - (uint32_t)se->prg_addr < se->size) return true;
+    }
+    return false;
+}
+
+// The end of the current process. Its context is removed by the parent (or by exec), but if there is no parent, nobody
+// can do it, except the process itself
+void __in_hfa() finish_process(cmd_ctx_t* ctx) {
+    if (is_app_fn(ctx, get_usb_detached_handler())) set_usb_detached_handler(0);
+    if (is_app_fn(ctx, get_scancode_handler())) set_scancode_handler(0);
+    if (is_app_fn(ctx, get_cp866_handler())) set_cp866_handler(0);
+    if (is_app_fn(ctx, bootb_sync_signal)) bootb_sync_signal = NULL;
+    const TaskHandle_t th = xTaskGetCurrentTaskHandle();
+    for (size_t i = 1; i < pids->size; ++i) { // children, which are not waited, have no parent anymore
+        vTaskSuspendAll();
+        cmd_ctx_t* c = (cmd_ctx_t*)pids->p[i];
+        bool zombie = false;
+        if (c && c->parent_task == th) {
+            c->parent_task = 0;
+            c->ppid = 1; // assign to init proc
+            zombie = c->stage == ZOMBIE;
+        }
+        xTaskResumeAll();
+        if (zombie) remove_ctx(c);
+    }
+    vTaskSuspendAll();
+    const TaskHandle_t parent = ctx->parent_task;
+    if (parent) { // the context may be removed just after it
+        ctx->task = 0;
+        if (ctx->stage != PREPARED) ctx->stage = ZOMBIE; // waitpid() looks for it
+        vTaskSetThreadLocalStoragePointer(th, 0, 0);
+        xTaskNotifyGive(parent);
+    }
+    xTaskResumeAll();
+    if (!parent) {
+        remove_ctx(ctx);
+        vTaskSetThreadLocalStoragePointer(th, 0, 0);
+    }
+    vTaskDelete( NULL );
+    __unreachable();
+}
+
+void __in_hfa() assign_pid(cmd_ctx_t* ctx) {
+    vTaskSuspendAll();
+    size_t i = 2; // 0 - not a process, 1 - init, it may be temporary empty
+    while (i < pids->size && pids->p[i]) ++i;
+    if (i < pids->size) pids->p[i] = ctx;
+    else i = array_push_back(pids, ctx);
+    ctx->pid = i;
+    xTaskResumeAll();
+}
+
 static void __in_hfa() vAppDetachedTask(void *pv) {
     cmd_ctx_t* ctx = (cmd_ctx_t*)pv;
     const TaskHandle_t th = xTaskGetCurrentTaskHandle();
     ctx->task = th;
     vTaskSetThreadLocalStoragePointer(th, 0, ctx); // __setsid() uses it
-    ctx->pid = 0;
-    for (size_t i = 2; i < pids->size; ++i) { // 0 - not a process, 1 - init, it may be temporary empty
-        if (!pids->p[i]) {
-            ctx->pid = i;
-            pids->p[i] = ctx;
-            break;
-        }
-    }
-    if (!ctx->pid) {
-        ctx->pid = (long)array_push_back(pids, ctx);
-    }
+    assign_pid(ctx);
     ctx->pgid = 1; // like init is owner for detached tasks
     __setsid(); // ensure detached
     #if DEBUG_APP_LOAD
     goutf("vAppDetachedTask: %s [%p]\n", ctx->orig_cmd, ctx);
     #endif
     exec_sync(ctx);
-    /* === RESET GLOBAL INPUT HANDLERS === */
-    set_usb_detached_handler(0);
-    set_scancode_handler(0);
-    set_cp866_handler(0);
-    /* ================================== */
-    remove_ctx(ctx);
     #if DEBUG_APP_LOAD
     goutf("vAppDetachedTask: [%p] <<<\n", ctx);
     #endif
-    vTaskDelete( NULL );
-    __unreachable();
+    finish_process(ctx);
 }
 
 static void __in_hfa() vAppAttachedTask(void *pv) {
@@ -937,14 +977,9 @@ static void __in_hfa() vAppAttachedTask(void *pv) {
     vTaskSetThreadLocalStoragePointer(th, 0, ctx);
     exec_sync(ctx);
     #if DEBUG_APP_LOAD
-    goutf("xTaskNotifyGive [%p]->[%p]\n", ctx, ctx->parent_task);
+    goutf("vAppAttachedTask: [%p]->[%p] <<<\n", ctx, ctx->parent_task);
     #endif
-    xTaskNotifyGive(ctx->parent_task);
-    #if DEBUG_APP_LOAD
-    goutf("vAppAttachedTask: [%p] <<<\n", ctx);
-    #endif
-    vTaskDelete( NULL );
-    __unreachable();
+    finish_process(ctx);
 }
 
 void __in_hfa() __exit(int status) {
@@ -963,12 +998,7 @@ void __in_hfa() __exit(int status) {
         }
         __stdio_exit();
         ctx->ret_code = status;
-        if (ctx->parent_task) {
-            if (ctx->stage != PREPARED) ctx->stage = ZOMBIE; // waitpid() looks for it
-            xTaskNotifyGive(ctx->parent_task);
-        } else {
-            remove_ctx(ctx); // detached case, noboty can cleanup it except there
-        }
+        finish_process(ctx);
     }
     vTaskDelete( NULL );
     __unreachable();

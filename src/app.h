@@ -35,6 +35,13 @@ void vCmdTask(void *pv);
 void app_signal(void);
 int kill(uint32_t task_number);
 void __exit(int status);
+void assign_pid(cmd_ctx_t* ctx);
+void finish_process(cmd_ctx_t* ctx) __attribute__((noreturn));
+
+// drivers/usb, drivers/ps2kbd (HID)
+typedef void (*usb_detached_handler_t)(void);
+bool set_usb_detached_handler(usb_detached_handler_t h);
+usb_detached_handler_t get_usb_detached_handler(void);
 
 typedef struct driver_api_s {
     const char* dev_node_name;

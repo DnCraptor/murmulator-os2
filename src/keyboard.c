@@ -366,8 +366,6 @@ char getch_now(void) {
     return c;
 }
 
-void deliver_signals(cmd_ctx_t *ctx);
-
 char __getch(void) {
     while (!__c) {
         deliver_signals(get_cmd_ctx());   // ← ПЕРЕД блокировкой

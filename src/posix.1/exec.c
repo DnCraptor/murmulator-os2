@@ -3,6 +3,7 @@
 #include "spawn.h"
 #include "cmd.h"
 #include "app.h"
+#include "keyboard.h"
 #include "sys_table.h"
 #include "__stdlib.h"
 #include "__stdio.h"
@@ -210,15 +211,6 @@ int __tcsetpgrp(int fd, pid_t pgrp) {
     return 0;
 }
 
-static bool has_any_child(cmd_ctx_t *self) {
-    for (size_t i = 1; i < pids->size; ++i) {
-        cmd_ctx_t *c = pids->p[i];
-        if (c && c->ppid == self->pid)
-            return true;
-    }
-    return false;
-}
-
 void deliver_signals(cmd_ctx_t *ctx)
 {
     uint32_t pending = ctx->sig_pending & ~ctx->sig_blocked;
@@ -235,20 +227,7 @@ void deliver_signals(cmd_ctx_t *ctx)
 
             if (h == SIG_DFL) {
                 ctx->ret_code = sig;
-                ctx->stage = ZOMBIE;
-                // --- передаём детей init-процессу ---
-                for (size_t i = 1; i < pids->size; ++i) {
-                    cmd_ctx_t *c = pids->p[i];
-                    if (c && c->ppid == ctx->pid) {
-                        c->ppid = 1;
-                        if (pids->p[1])
-                            xTaskNotifyGive(((cmd_ctx_t*)pids->p[1])->task);
-                    }
-                }
-                if (ctx->parent_task)
-                    xTaskNotifyGive(ctx->parent_task);
-                vTaskDelete(NULL);
-                __unreachable();
+                finish_process(ctx);
             }
 
             h(sig);
@@ -286,11 +265,11 @@ pid_t __waitpid(pid_t pid, int *pstatus, int options)
     }
 
 search_zombie:
-    // 1. Ищем подходящего зомби
+    // 1. Ищем подходящего зомби (процессы, оставшиеся без родителя, удаляются сами)
     for (size_t i = 1; i < pids->size; i++) {
         cmd_ctx_t *c = pids->p[i];
         if (!c) continue;
-        if (c->ppid != self->pid) continue;
+        if (c->parent_task != self->task) continue;
 
         switch (mode) {
             case 1: if (c->pid != pid) continue; break;
@@ -317,7 +296,7 @@ search_zombie:
         for (size_t i = 1; i < pids->size; i++) {
             cmd_ctx_t *c = pids->p[i];
             if (!c) continue;
-            if (c->ppid != self->pid) continue;
+            if (c->parent_task != self->task) continue;
 
             switch (mode) {
                 case 1: if (c->pid != pid) continue; break;
@@ -361,9 +340,8 @@ static cmd_ctx_t* prep_ctx(
     char *const argv[],
     char *const envp[]
 ) {
-    cmd_ctx_t* child = __new_ctx();
-    if (!child) return NULL;
-    if (xPortGetFreeHeapSize() < 4096) { // assumption: 4K is enough for any context (TODO: rollback?)
+    cmd_ctx_t* child = xPortGetFreeHeapSize() < 4096 ? NULL : __new_ctx(); // assumption: 4K is enough for any context (TODO: rollback?)
+    if (!child) {
         errno = ENOMEM;
         return NULL;
     }
@@ -441,17 +419,7 @@ static cmd_ctx_t* prep_ctx(
     child->sid         = parent ? parent->sid : -1; // TODO: new session for no parent case
     child->stage       = FOUND;
     child->ret_code    = 0;
-    child->pid = -1;
-    for (size_t i = 1; i < pids->size; ++i) {
-        if (!pids->p[i]) {
-            child->pid = i;
-            pids->p[i] = child;
-            break;
-        }
-    }
-    if (child->pid == -1) {
-        child->pid = (long)array_push_back(pids, child);
-    }
+    assign_pid(child);
     child->pgid = parent ? parent->pgid : child->pid;
     child->umask = parent ? parent->umask : 022;
     child->gid = child->pgid;
@@ -517,17 +485,10 @@ static void vProcessTask(void *pv) {
     }
     deliver_signals(ctx);
     exec_sync(ctx);
-    ctx->stage = ZOMBIE;
-    if (ctx->parent_task) {
-        xTaskNotifyGive(ctx->parent_task);
-    } else if (ctx->ppid && ctx->ppid < pids->size && pids->p[ctx->ppid]) {
-        xTaskNotifyGive(((cmd_ctx_t*)pids->p[ctx->ppid])->task);
-    }
     #if DEBUG_APP_LOAD
     goutf("vProcessTask: [%p] <<<\n", ctx);
     #endif
-    vTaskDelete(NULL);
-    __unreachable();
+    finish_process(ctx);
 }
 
 static int apply_file_actions(cmd_ctx_t* child,
@@ -656,6 +617,7 @@ int __posix_spawn(
     cmd_ctx_t* parent = get_cmd_ctx();
     cmd_ctx_t* child  = prep_ctx(parent, rp, argv, envp);
     if (!child) {
+        vPortFree((void*)rp);
         return ENOMEM;
     }
     if (!load_app(child)) {
@@ -784,16 +746,10 @@ set_cp866_handler(0);
         return -1;
     }
     exec_sync(ctx);
-// should not be there, but if
-    ctx->stage = ZOMBIE;
-    if (ctx->parent_task) {
-        xTaskNotifyGive(ctx->parent_task);
-    }
     #if DEBUG_APP_LOAD
     goutf("__execve: [%p] <<<\n", ctx);
     #endif
-    vTaskDelete( NULL );
-    __unreachable();
+    finish_process(ctx);
 }
 
 char* __getenv (const char *v) {
@@ -859,6 +815,7 @@ int __kill(pid_t pid, int sig)
 
     int delivered = 0;
 
+    vTaskSuspendAll(); // a process may not finish between its lookup and the notification
     for (size_t i = 1; i < pids->size; i++) {
         cmd_ctx_t* c = pids->p[i];
         if (!c) continue;
@@ -874,11 +831,12 @@ int __kill(pid_t pid, int sig)
         c->sig_pending |= (1U << sig);
 
         // Уведомляем задачу (разбудит waitpid и сам таск)
-        xTaskNotifyGive(c->task);
+        if (c->task) xTaskNotifyGive(c->task); // 0 - еще не запущен или уже завершен
 
         delivered = 1;
         if (mode == 1) break; // конкретный pid — один раз
     }
+    xTaskResumeAll();
 
     if (!delivered) {
         errno = ESRCH;

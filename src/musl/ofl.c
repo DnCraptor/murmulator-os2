@@ -76,15 +76,15 @@ static FILE* __libc() std_file(int fd)
 	return f;
 }
 
-FILE *const __libc() __stdin() {
+FILE * __libc() __stdin() {
 	return std_file(STDIN_FILENO);
 }
 
-FILE *const __libc() __stdout() {
+FILE * __libc() __stdout() {
 	return std_file(STDOUT_FILENO);
 }
 
-FILE *const __libc() __stderr() {
+FILE * __libc() __stderr() {
 	return std_file(STDERR_FILENO);
 }
 

@@ -21,19 +21,7 @@ void __free_ctx(void* ctx) {
     __stdio_free(c);
     vPortFreeOwned(c);
     c->own_allocs = false;
-    if (c->pid) {
-        pids->p[c->pid] = 0;
-        if (c->pid > 1) {
-            for (size_t i = 0; i < pids->size; ++i) {
-                cmd_ctx_t* c2 = (cmd_ctx_t*)pids->p[i];
-                if (!c2) continue;
-                if (c2->ppid == c->pid) {
-                    c2->parent_task = 0; // like old "detached" style
-                    c2->ppid = 1; // assign to init proc
-                }
-            }
-        }
-    }
+    if (c->pid) pids->p[c->pid] = 0; // its children are released by finish_process()
 }
 
 // The owner is marked in the header of the block, so it may be freed (or resized) by the kernel or by any other task also

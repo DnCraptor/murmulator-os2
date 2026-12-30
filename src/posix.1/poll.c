@@ -11,7 +11,6 @@
 
 void kbd_add_stdin_waiter(TaskHandle_t th);
 void kbd_remove_stdin_waiter(TaskHandle_t th);
-void deliver_signals(cmd_ctx_t *ctx);
 extern volatile int __c; // keyboard.c
 
 static short poll_fd_events(int fd, short events)

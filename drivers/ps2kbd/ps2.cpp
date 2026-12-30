@@ -30,8 +30,12 @@ extern "C" void __in_lfa() set_tud_msc_ejected(bool v) {
 //    gouta("[set_tud_msc_ejected] unsupported in HID build\n");
 }
 
-extern "C" bool __in_lfa() set_usb_detached_handler(void* h) {
+extern "C" bool __in_lfa() set_usb_detached_handler(usb_detached_handler_t h) {
     return true;
+}
+
+extern "C" usb_detached_handler_t __in_lfa() get_usb_detached_handler(void) {
+    return 0;
 }
 
 extern "C" void  __in_lfa()pico_usb_drive_heartbeat() {

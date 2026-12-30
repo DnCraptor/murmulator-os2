@@ -70,6 +70,10 @@ bool set_usb_detached_handler(usb_detached_handler_t h) {
     return true;
 }
 
+usb_detached_handler_t get_usb_detached_handler(void) {
+    return usb_detached_handler;
+}
+
 static void pico_usb_drive_finish_eject(void) {
     // START STOP UNIT is acknowledged asynchronously by TinyUSB. Keep the
     // device task running long enough for the host to receive the successful

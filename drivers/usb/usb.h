@@ -22,5 +22,6 @@ void tud_msc_capacity_cb(uint8_t lun, uint32_t* block_count, uint16_t* block_siz
 
 typedef void (*usb_detached_handler_t)(void);
 bool set_usb_detached_handler(usb_detached_handler_t h);
+usb_detached_handler_t get_usb_detached_handler(void);
 
 #endif

@@ -985,6 +985,18 @@ ex:
     return 0;
 }
 
+// Waits for the other end of the pipe. The mutex should be taken, it is given there
+static void pipe_wait(pipe_buf_t* pb, TaskHandle_t* waiter) {
+    const TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    *waiter = me;
+    xSemaphoreGive(pb->mutex);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    xSemaphoreTake(pb->mutex, portMAX_DELAY);
+    if (*waiter == me) *waiter = NULL; // it was woken up by a signal, that may finish this task
+    xSemaphoreGive(pb->mutex);
+    deliver_signals(get_cmd_ctx());
+}
+
 static int pipe_read(FDESC* fd, void* buf, size_t count) {
     pipe_buf_t* pb = fd->pipe;
     if (fd->pipe_end != 0) { errno = EBADF; return -1; }
@@ -1002,10 +1014,7 @@ again:
             return -1;
         }
         // блокируемся — запишем себя и ждём
-        pb->reader_task = xTaskGetCurrentTaskHandle();
-        xSemaphoreGive(pb->mutex);
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        deliver_signals(get_cmd_ctx());
+        pipe_wait(pb, &pb->reader_task);
         goto again;
     }
 
@@ -1055,10 +1064,7 @@ static int pipe_write(FDESC* fd, const void* buf, size_t count) {
                 errno = EAGAIN;
                 return -1;
             }
-            pb->writer_task = xTaskGetCurrentTaskHandle();
-            xSemaphoreGive(pb->mutex);
-            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-            deliver_signals(get_cmd_ctx());
+            pipe_wait(pb, &pb->writer_task);
             continue;
         }
         size_t n = count - written;
