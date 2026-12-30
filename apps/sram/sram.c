@@ -1,145 +1,35 @@
-#include "m-os-api.h"
-#include "m-os-api-timer.h"
+#include "../memtest.h"
+
+#define SRAM_SIZE (16 << 10)
+#define PSRAM_SIZE (1 << 20)
+
+static void w8(uint32_t a, uint32_t v) { *(volatile uint8_t*)a = v; }
+static void w16(uint32_t a, uint32_t v) { *(volatile uint16_t*)a = v; }
+static void w32(uint32_t a, uint32_t v) { *(volatile uint32_t*)a = v; }
+static uint32_t r8(uint32_t a) { return *(volatile uint8_t*)a; }
+static uint32_t r16(uint32_t a) { return *(volatile uint16_t*)a; }
+static uint32_t r32(uint32_t a) { return *(volatile uint32_t*)a; }
+
+// Large blocks are allocated in Butter-PSRAM, when there is no place in SRAM
+static int test_heap(uint32_t sz, bool sram) {
+    void* buf = malloc(sz);
+    uint32_t p = (uint32_t)buf;
+    if (!buf || (p >= 0x20000000) != sram) {
+        printf("No memory\n");
+        free(buf);
+        return NO_MEMORY;
+    }
+    printf("%s: %dK at %Xh\n", sram ? "SRAM" : "Butter-PSRAM", sz >> 10, p);
+    int res = test(p, sz, 8, w8, r8);
+    if (res == OK) res = test(p, sz, 16, w16, r16);
+    if (res == OK) res = test(p, sz, 32, w32, r32);
+    free(buf);
+    return res;
+}
 
 int main(void) {
     marked_to_exit = false;
-    FIL * f = get_stdout();
-    uint32_t sz = swap_base_size();
-    uint8_t* p = swap_base();
-    fgoutf(f, "SWAP BASE size: %d bytes @ %ph\n", sz, p);
-    register uint32_t a = 0;
-
-    uint32_t begin = time_us_32();
-    for (; a < sz; ++a) {
-        p[a] = a & 0xFF;
-    }
-    uint32_t elapsed = time_us_32() - begin;
-    double d = 1.0;
-    double speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "8-bit line write speed: %f MBps\n", speed);
-    if (marked_to_exit) return 0;
-
-    begin = time_us_32();
-    for (a = 0; a < sz; ++a) {
-        if ((a & 0xFF) != p[a]) {
-            fgoutf(f, "8-bit read failed at %ph\n", a);
-            break;
-        }
-    }
-    elapsed = time_us_32() - begin;
-    speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "8-bit line read speed: %f MBps\n", speed);
-    if (marked_to_exit) return 0;
-
-    begin = time_us_32();
-    for (a = 0; a < sz; a += 2) {
-        *(uint16_t*)(p + a) = a & 0xFFFF;
-    }
-    elapsed = time_us_32() - begin;
-    speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "16-bit line write speed: %f MBps\n", speed);
-    if (marked_to_exit) return 0;
-
-    begin = time_us_32();
-    for (a = 0; a < sz; a += 2) {
-        if ((a & 0xFFFF) != *(uint16_t*)(p + a)) {
-            fgoutf(f, "16-bit read failed at %ph\n", a);
-            break;
-        }
-    }
-    elapsed = time_us_32() - begin;
-    speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "16-bit line read speed: %f MBps\n", speed);
-    if (marked_to_exit) return 0;
-
-    begin = time_us_32();
-    for (a = 0; a < sz; a += 4) {
-        *(uint32_t*)(p + a) = a;
-    }
-    elapsed = time_us_32() - begin;
-    speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "32-bit line write speed: %f MBps\n", speed);
-    if (marked_to_exit) return 0;
-
-    begin = time_us_32();
-    for (a = 0; a < sz; a += 4) {
-        if (a != *(uint32_t*)(p + a)) {
-            fgoutf(f, "32-bit read failed at %ph\n", a);
-            break;
-        }
-    }
-    elapsed = time_us_32() - begin;
-    speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "32-bit line read speed: %f MBps\n", speed);
-    size_t heap = get_heap_total();
-    if (heap > (520 << 10)) {
-        fgoutf(f, "\nButter-PSRAM size: %d MB\n", (heap >> 20));
-        sz = 1024 << 10;
-        p = (uint8_t*)malloc(sz);
-        uint32_t begin = time_us_32();
-        for (a = 0; a < sz; ++a) {
-            p[a] = a & 0xFF;
-        }
-        uint32_t elapsed = time_us_32() - begin;
-        double d = 1.0;
-        double speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "8-bit line write speed: %f MBps\n", speed);
-        if (marked_to_exit) goto e;
-
-        begin = time_us_32();
-        for (a = 0; a < sz; ++a) {
-            if ((a & 0xFF) != p[a]) {
-                fgoutf(f, "8-bit read failed at %ph\n", a);
-                break;
-            }
-        }
-        elapsed = time_us_32() - begin;
-        speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "8-bit line read speed: %f MBps\n", speed);
-        if (marked_to_exit) goto e;
-
-        begin = time_us_32();
-        for (a = 0; a < sz; a += 2) {
-            *(uint16_t*)(p + a) = a & 0xFFFF;
-        }
-        elapsed = time_us_32() - begin;
-        speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "16-bit line write speed: %f MBps\n", speed);
-        if (marked_to_exit) goto e;
-
-        begin = time_us_32();
-        for (a = 0; a < sz; a += 2) {
-            if ((a & 0xFFFF) != *(uint16_t*)(p + a)) {
-                fgoutf(f, "16-bit read failed at %ph\n", a);
-                break;
-            }
-        }
-        elapsed = time_us_32() - begin;
-        speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "16-bit line read speed: %f MBps\n", speed);
-        if (marked_to_exit) goto e;
-
-        begin = time_us_32();
-        for (a = 0; a < sz; a += 4) {
-            *(uint32_t*)(p + a) = a;
-        }
-        elapsed = time_us_32() - begin;
-        speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "32-bit line write speed: %f MBps\n", speed);
-        if (marked_to_exit) goto e;
-
-        begin = time_us_32();
-        for (a = 0; a < sz; a += 4) {
-            if (a != *(uint32_t*)(p + a)) {
-                fgoutf(f, "32-bit read failed at %ph\n", a);
-                break;
-            }
-        }
-        elapsed = time_us_32() - begin;
-        speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "32-bit line read speed: %f MBps\n", speed);
-    e:
-        free(p);
-    }
-    return 0;
+    int res = test_heap(SRAM_SIZE, true);
+    if (res == OK && get_heap_total() > (520 << 10)) res = test_heap(PSRAM_SIZE, false);
+    return res;
 }
