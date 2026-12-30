@@ -1,5 +1,5 @@
 # murmulator-os
-Murmulator OS v.2.3.14<br/>
+Murmulator OS v.2.4.0<br/>
 
 # Hardware needed
 Raspberry Pi Pico 2 (RP2350)<br/>
@@ -34,6 +34,10 @@ Option to connect VGA to HDMI:
 
 # This Archive
 Extract MOS2 folder to your SD-Card to /MOS2 folder.
+
+# Applications
+Applications in /MOS2 folder have MEZ format since 2.4.0: it is a compact image, that is made from a relocatable .elf file. Previous versions of M-OS are not able to run them, so update the firmware first. Applications in .elf format (output of tcc and fkas too) are still supported.<br/>
+`python3 tools/elf2mez.py [app.elf] [app]` - convert an application (Cortex-M0+ or Cortex-M33), `python3 tools/elf2mez.py [app]` - show info about the converted one. Format is described in src/mez.h, `add_mez_output` function from tools/mez.cmake converts an application on build.<br/>
 
 # M-OS commands
 cls - clear screen<br/>

@@ -42,11 +42,12 @@ pico_enable_stdio_uart(tcc 0)
 pico_enable_stdio_usb(tcc 0)
 # Only compiled binaries go into apps/compiled. Headers are installed from
 # their original source paths by tools/install_tcc.py and install.json.
+include(${CMAKE_CURRENT_LIST_DIR}/../../tools/mez.cmake)
 add_custom_target(tcc_binaries ALL
     COMMAND ${CMAKE_COMMAND} "-DNM=${CMAKE_NM}" "-DELF=$<TARGET_FILE:tcc>"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_undefined.cmake"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${COMPILED_DIR}/bin"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:tcc> "${COMPILED_DIR}/bin/tcc"
+    COMMAND ${Python3_EXECUTABLE} ${ELF2MEZ} $<TARGET_FILE:tcc> "${COMPILED_DIR}/bin/tcc"
     COMMAND ${CMAKE_COMMAND} -E rm -f "${COMPILED_DIR}/tcc"
     DEPENDS tcc
     VERBATIM

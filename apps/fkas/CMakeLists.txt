@@ -85,9 +85,10 @@ pico_set_program_name(fkas "Murmulator OS Applications: fkas")
 pico_set_program_version(fkas "fkas-v1.00")
 pico_enable_stdio_uart(fkas 0)
 pico_enable_stdio_usb(fkas 0)
+include(${CMAKE_CURRENT_LIST_DIR}/../../tools/mez.cmake)
 add_custom_command(TARGET fkas POST_BUILD
     COMMAND ${CMAKE_COMMAND} "-DNM=${CMAKE_NM}" "-DELF=$<TARGET_FILE:fkas>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/../tcc/check_undefined.cmake"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/../compiled/bin"
-    COMMAND ${CMAKE_STRIP} -d -o "${CMAKE_CURRENT_SOURCE_DIR}/../compiled/bin/fkas" $<TARGET_FILE:fkas>
     VERBATIM)
+add_mez_output(fkas "${CMAKE_CURRENT_SOURCE_DIR}/../compiled/bin/fkas")
