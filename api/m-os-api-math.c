@@ -94,9 +94,10 @@ int __aeabi_fcmple(float x, float y) { //         result (1, 0) denotes (<=, ?>)
     typedef int (*fn)(float, float);
     return ((fn)_sys_table_ptrs[231])(x, y);
 }
-unsigned __aeabi_uidivmod(unsigned x, unsigned y) {
-    typedef unsigned (*fn)(unsigned, unsigned);
-    return ((fn)_sys_table_ptrs[228])(x, y);
+// quotient in r0, remainder in r1; __aeabi_uidiv of Cortex-M33 does not return the remainder
+unsigned long long __aeabi_uidivmod(unsigned x, unsigned y) {
+    unsigned q = __aeabi_uidiv(x, y);
+    return ((unsigned long long)(x - q * y) << 32) | q;
 }
 double __aeabi_dmul(double x, double y) {
     typedef double (*fn)(double, double);
