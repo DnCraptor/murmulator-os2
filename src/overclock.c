@@ -15,7 +15,7 @@ void psram_spi_reclock(uint32_t cpu_khz);
 void sd_reclock(uint32_t cpu_khz);
 void boot_substage(int sub); // main.cpp: start diagnostics
 void graphics_reclock(void);
-void i2s_reclock(void);
+void sound_reclock(void);
 #include "FreeRTOS.h"
 #include "task.h"
 #include <hardware/structs/systick.h>
@@ -30,7 +30,7 @@ static void reclock_peripherals(uint32_t khz) {
     boot_substage(5);
     graphics_reclock();
     boot_substage(6);
-    i2s_reclock();
+    sound_reclock();
     if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED) {
         // the port computed the SysTick reload from clk_sys at the scheduler start
         systick_hw->rvr = khz * 1000 / configTICK_RATE_HZ - 1;
