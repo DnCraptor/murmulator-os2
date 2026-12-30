@@ -50,6 +50,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../api
     ${CMAKE_CURRENT_SOURCE_DIR}/../../freertos_config
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../api/FreeRTOS
 )
 
 configure_file(memmap.ld.in memmap.ld @ONLY)

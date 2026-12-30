@@ -1,151 +1,47 @@
-#include "m-os-api.h"
-#include "m-os-api-timer.h"
+#include "../memtest.h"
+
+// SPI PSRAM, it is accessible by the API only
+static int test_murm(uint32_t sz) {
+    uint8_t id[8];
+    psram_id(id);
+    printf("Murm-PSRAM: %dK\nMF ID: %02X; KGD: %02X; EID: %02X%02X-%02X%02X-%02X%02X\n",
+           sz >> 10, id[0], id[1], id[2], id[3], id[4], id[5], id[6], id[7]);
+    return test_api(sz, 73, 76);
+}
+
+// Butter-PSRAM is a part of the heap: only the allocated block may be changed,
+// 1/8 of the free one is left for other tasks
+static int test_butter(uint32_t total) {
+    HeapStats_t stat;
+    vPortGetHeapStats(&stat);
+    uint32_t sz = (stat.xSizeOfLargestFreeBlockInBytes / 8 * 7) & ~0xFFFF;
+    void* buf = sz ? malloc(sz) : 0;
+    uint32_t p = (uint32_t)buf;
+    int res = NO_MEMORY;
+    printf("Butter-PSRAM: %dM\n", total >> 20);
+    if (!buf || p >= 0x20000000) {
+        printf("No free memory for the test\n");
+    } else {
+        printf("Test of %dK at %Xh\n", sz >> 10, p);
+        res = test_direct(p, sz);
+    }
+    free(buf);
+    return res;
+}
 
 int main(void) {
     marked_to_exit = false;
-    FIL * f = get_stdout();
     uint32_t sz = psram_size();
-    fgoutf(f, "Murm-PSRAM size: %d bytes\n", sz);
-    if (!sz) goto other;
-    if (marked_to_exit) return 0;
-
-    uint8_t rx8[8];
-    psram_id(rx8);
-    fgoutf(f, "MF ID: %02x; KGD: %02x; EID: %02x%02x-%02x%02x-%02x%02x\n", rx8[0], rx8[1], rx8[2], rx8[3], rx8[4], rx8[5], rx8[6], rx8[7]);
-    if (marked_to_exit) return 0;
-
-    uint32_t a = 0;
-    uint32_t begin = time_us_32();
-    for (; a < sz; ++a) {
-        write8psram(a, a & 0xFF);
+    uint32_t heap = get_heap_total();
+    bool butter = heap > (520 << 10);
+    if (!sz && !butter) {
+        printf("PSRAM is not found\n");
+        return NO_MEMORY;
     }
-    uint32_t elapsed = time_us_32() - begin;
-    double d = 1.0;
-    double speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "8-bit line write speed: %f MBps\n", speed);
-    if (marked_to_exit) return 0;
-    begin = time_us_32();
-    for (a = 0; a < sz; ++a) {
-        if ((a & 0xFF) != read8psram(a)) {
-            fgoutf(f, "8-bit read failed at %ph\n", a);
-            break;
-        }
+    int res = sz ? test_murm(sz) : OK;
+    if (butter && res != INTERRUPTED) {
+        int r = test_butter(heap);
+        if (r != OK) res = r;
     }
-    elapsed = time_us_32() - begin;
-    speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "8-bit line read speed: %f MBps\n", speed);
-    if (marked_to_exit) return 0;
-
-    begin = time_us_32();
-    for (a = 0; a < sz; a += 2) {
-        write16psram(a, a & 0xFFFF);
-    }
-    elapsed = time_us_32() - begin;
-    speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "16-bit line write speed: %f MBps\n", speed);
-    if (marked_to_exit) return 0;
-
-    begin = time_us_32();
-    for (a = 0; a < sz; a += 2) {
-        if ((a & 0xFFFF) != read16psram(a)) {
-            fgoutf(f, "16-bit read failed at %ph\n", a);
-            break;
-        }
-    }
-    elapsed = time_us_32() - begin;
-    speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "16-bit line read speed: %f MBps\n", speed);
-    if (marked_to_exit) return 0;
-
-    begin = time_us_32();
-    for (a = 0; a < sz; a += 4) {
-        write32psram(a, a);
-    }
-    elapsed = time_us_32() - begin;
-    speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "32-bit line write speed: %f MBps\n", speed);
-    if (marked_to_exit) return 0;
-
-    begin = time_us_32();
-    for (a = 0; a < sz; a += 4) {
-        if (a != read32psram(a)) {
-            fgoutf(f, "32-bit read failed at %ph\n", a);
-            break;
-        }
-    }
-    elapsed = time_us_32() - begin;
-    speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-    fgoutf(f, "32-bit line read speed: %f MBps\n", speed);
-other:
-    size_t heap = get_heap_total();
-    if (heap > (520 << 10)) {
-        fgoutf(f, "\nButter-PSRAM size: %d MB\n", (heap >> 20));
-        uint8_t* p = (uint8_t*)0x11000000;
-        uint32_t a = 0;
-        uint32_t begin = time_us_32();
-        for (; a < sz; ++a) {
-            p[a] = a & 0xFF;
-        }
-        uint32_t elapsed = time_us_32() - begin;
-        double d = 1.0;
-        double speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "8-bit line write speed: %f MBps\n", speed);
-        if (marked_to_exit) return 0;
-
-        begin = time_us_32();
-        for (a = 0; a < sz; ++a) {
-            if ((a & 0xFF) != p[a]) {
-                fgoutf(f, "8-bit read failed at %ph\n", a);
-                break;
-            }
-        }
-        elapsed = time_us_32() - begin;
-        speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "8-bit line read speed: %f MBps\n", speed);
-        if (marked_to_exit) return 0;
-
-        begin = time_us_32();
-        for (a = 0; a < sz; a += 2) {
-            *(uint16_t*)(p + a) = a & 0xFFFF;
-        }
-        elapsed = time_us_32() - begin;
-        speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "16-bit line write speed: %f MBps\n", speed);
-        if (marked_to_exit) return 0;
-
-        begin = time_us_32();
-        for (a = 0; a < sz; a += 2) {
-            if ((a & 0xFFFF) != *(uint16_t*)(p + a)) {
-                fgoutf(f, "16-bit read failed at %ph\n", a);
-                break;
-            }
-        }
-        elapsed = time_us_32() - begin;
-        speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "16-bit line read speed: %f MBps\n", speed);
-        if (marked_to_exit) return 0;
-
-        begin = time_us_32();
-        for (a = 0; a < sz; a += 4) {
-            *(uint32_t*)(p + a) = a;
-        }
-        elapsed = time_us_32() - begin;
-        speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "32-bit line write speed: %f MBps\n", speed);
-        if (marked_to_exit) return 0;
-
-        begin = time_us_32();
-        for (a = 0; a < sz; a += 4) {
-            if (a != *(uint32_t*)(p + a)) {
-                fgoutf(f, "32-bit read failed at %ph\n", a);
-                break;
-            }
-        }
-        elapsed = time_us_32() - begin;
-        speed = __ddu32_div(__ddu32_mul(d, a), elapsed);
-        fgoutf(f, "32-bit line read speed: %f MBps\n", speed);
-
-    }
-
-    return 0;
+    return res;
 }

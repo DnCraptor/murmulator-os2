@@ -45,7 +45,7 @@ mkdir [dir] - create directory<br/>
 cat / type [file] - type file. Use Ctrl+C to interrupt.<br/>
 rmdir [dir] - remove directory (recurive)<br/>
 elfinfo [file] - provide .elf file info<br/>
-psram - provide some psram info. Use Ctrl+C to interrupt.<br/>
+psram - info, speed and errors of Murm-PSRAM (its content is lost) and of Butter-PSRAM (7/8 of the largest free block of the heap is tested). Use Ctrl+C to interrupt.<br/>
 swap - settings, speed and errors of swap, its content is overwritten. Use Ctrl+C to interrupt.<br/>
 sram - reference speed of SRAM (and of Butter-PSRAM, if any), to compare with `psram` and `swap`. Use Ctrl+C to interrupt.<br/>
 cpu - show current CPU freq. and core voltage, `cpu NNN [V]` - change freq. to NNN MHz (and the core voltage, e.g. 1.60), `cpu -v V` - change the core voltage only (V: 1.60, 1600 or auto). Video keeps its dividers until restart, so prefer CPU= / VREG= in config.sys<br/>

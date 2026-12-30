@@ -46,3 +46,18 @@ inline static int test_api(uint32_t sz, uint32_t wr, uint32_t rd) {
     }
     return res;
 }
+
+inline static void w8(uint32_t a, uint32_t v) { *(volatile uint8_t*)a = v; }
+inline static void w16(uint32_t a, uint32_t v) { *(volatile uint16_t*)a = v; }
+inline static void w32(uint32_t a, uint32_t v) { *(volatile uint32_t*)a = v; }
+inline static uint32_t r8(uint32_t a) { return *(volatile uint8_t*)a; }
+inline static uint32_t r16(uint32_t a) { return *(volatile uint16_t*)a; }
+inline static uint32_t r32(uint32_t a) { return *(volatile uint32_t*)a; }
+
+// Memory, which is accessible by the address
+inline static int test_direct(uint32_t base, uint32_t sz) {
+    int res = test(base, sz, 8, w8, r8);
+    if (res == OK) res = test(base, sz, 16, w16, r16);
+    if (res == OK) res = test(base, sz, 32, w32, r32);
+    return res;
+}
