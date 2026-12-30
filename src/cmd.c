@@ -154,6 +154,15 @@ void __in_hfa() remove_ctx(cmd_ctx_t* src) {
     vPortFree(src);
     // gouta("remove_ctx <<\n");
 }
+void __in_hfa() remove_pipe(cmd_ctx_t* src) {
+    cmd_ctx_t* ctxi = src->next;
+    src->next = 0;
+    while(ctxi) {
+        cmd_ctx_t* next = ctxi->next;
+        remove_ctx(ctxi);
+        ctxi = next;
+    }
+}
 cmd_ctx_t* __in_hfa() get_cmd_startup_ctx() {
     return &ctx;
 }
@@ -380,6 +389,8 @@ void __in_hfa() cmd_tab(cmd_ctx_t* ctx, string_t* s_cmd) {
     //goutf("\nDIR: %s\n", p != p2 ? b : curr_dir);
     if (FR_OK != f_opendir(pdir, p != p2 ? s_b->p : get_ctx_var(ctx, "CD"))) {
         delete_string(s_b);
+        vPortFree(pfileInfo);
+        vPortFree(pdir);
         return;
     }
     int total_files = 0;
@@ -498,6 +509,7 @@ inline static void __in_hfa() tokenize_cmd(list_t* lst, string_t* pcmd, cmd_ctx_
         string_push_back_c(t, c);
     }
     if (t->size) list_push_back(lst, t);
+    else delete_string(t);
 }
 
 inline static void __in_hfa() cmd_write_history(cmd_ctx_t* ctx, string_t* s_cmd) {
@@ -558,7 +570,7 @@ inline static bool __in_hfa() prepare_ctx(string_t* pcmd, cmd_ctx_t* ctx) {
     if (std_out_file) {
         ctx->std_out = (FIL*)pvPortCalloc(1, sizeof(FIL));
         if (FR_OK != f_open(ctx->std_out, std_out_file->p, FA_WRITE | (append ? FA_OPEN_APPEND : FA_CREATE_ALWAYS))) {
-            printf("Unable to open file: '%s'\n", std_out_file->p);
+            goutf("Unable to open file: '%s'\n", std_out_file->p);
             delete_string(std_out_file);
             return false;
         }
@@ -623,8 +635,9 @@ bool __in_hfa() cmd_enter_helper(cmd_ctx_t* ctx, string_t* s_cmd) {
         }
         if (!in_qutas && c == '|') {
             cmd_ctx_t* curr = ctxi;
-            cmd_ctx_t* next = new_ctx(ctxi);
             exit = prepare_ctx(t, curr);
+            if (!exit) break; // nothing to run before '|'
+            cmd_ctx_t* next = new_ctx(ctxi);
             curr->std_out = (FIL*)pvPortCalloc(1, sizeof(FIL));
             curr->std_err = curr->std_out;
             next->std_in = (FIL*)pvPortCalloc(1, sizeof(FIL));
@@ -649,13 +662,7 @@ bool __in_hfa() cmd_enter_helper(cmd_ctx_t* ctx, string_t* s_cmd) {
     if (exit) { // prepared ctx
         return true;
     }
-    ctxi = ctx->next;
-    ctx->next = 0;
-    while(ctxi) { // remove pipe chain
-        cmd_ctx_t* next = ctxi->next;
-        remove_ctx(ctxi);
-        ctxi = next;
-    }
+    remove_pipe(ctx);
     cleanup_ctx(ctx); // base ctx to be there
 r2:
     return false;

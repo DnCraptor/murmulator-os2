@@ -480,6 +480,16 @@ static void __in_hfa() add_sec(load_sec_ctx* ctx, char* del_addr, char* prg_addr
     list_push_back(ctx->sections_lst, se);
 }
 
+// the section may be already in the list, in this case the same block should not be deallocated once again with the list
+static void __in_hfa() free_sec_ram(load_sec_ctx* ctx, void* del_addr, int num) {
+    for (node_t* n = ctx->sections_lst->first; n; n = n->next) {
+        sect_entry_t* se = (sect_entry_t*)n->data;
+        if (se->sec_num == num) {
+            se->del_addr = 0;
+        }
+    }
+    vPortFree(del_addr);
+}
 inline static uint8_t* __in_hfa() sec_align(uint32_t sz, uint8_t* *pdel_addr, uint8_t* *real_addr, uint32_t a, bool write_access) {
     uint8_t* res = (uint8_t*)pvPortCalloc(1, sz);
     if (a == 0 || a == 1) {
@@ -823,7 +833,7 @@ e2:
         vPortFree(flash_me_file);
         vPortFree(f);
         list_push_back(lst, o);
-        vPortFree(del_addr);
+        free_sec_ram(c, del_addr, sec_num);
         del_addr = 0;
         if (flash_addr & 0x00000FFF) {
             flash_addr &= 0xFFFFF000;
@@ -831,7 +841,7 @@ e2:
         }
     }
     if (!prg_addr && del_addr) {
-        vPortFree(del_addr);
+        free_sec_ram(c, del_addr, sec_num);
     }
     return prg_addr;
 }
@@ -1206,23 +1216,23 @@ static void __in_hfa() vAppDetachedTask(void *pv) {
     cmd_ctx_t* ctx = (cmd_ctx_t*)pv;
     const TaskHandle_t th = xTaskGetCurrentTaskHandle();
     ctx->task = th;
-    ctx->pgid = 1; // like init is owner for detached tasks
-    __setsid(); // ensure detached
-    int pid = 0;
-    for (size_t i = 0; i < pids->size; ++i) {
+    vTaskSetThreadLocalStoragePointer(th, 0, ctx); // __setsid() uses it
+    ctx->pid = 0;
+    for (size_t i = 2; i < pids->size; ++i) { // 0 - not a process, 1 - init, it may be temporary empty
         if (!pids->p[i]) {
-            pid = i;
+            ctx->pid = i;
             pids->p[i] = ctx;
             break;
         }
     }
-    if (!pid) {
-        pid = array_push_back(pids, ctx);
+    if (!ctx->pid) {
+        ctx->pid = (long)array_push_back(pids, ctx);
     }
+    ctx->pgid = 1; // like init is owner for detached tasks
+    __setsid(); // ensure detached
     #if DEBUG_APP_LOAD
     goutf("vAppDetachedTask: %s [%p]\n", ctx->orig_cmd, ctx);
     #endif
-    vTaskSetThreadLocalStoragePointer(th, 0, ctx);
     exec_sync(ctx);
     /* === RESET GLOBAL INPUT HANDLERS === */
     set_usb_detached_handler(0);
@@ -1285,6 +1295,7 @@ void __in_hfa() __exit(int status) {
 void deliver_signals(cmd_ctx_t *ctx);
 
 void __in_hfa() exec(cmd_ctx_t* ctx) { // like init proc flow
+    cmd_ctx_t* const first = ctx;
     do {
         pids->p[1] = ctx;
         cmd_ctx_t* pipe_ctx = ctx->next;
@@ -1298,7 +1309,10 @@ void __in_hfa() exec(cmd_ctx_t* ctx) { // like init proc flow
             #if DEBUG_APP_LOAD
             goutf("Clone ctx [%p]->[%p]\n", ctx, ctxi);
             #endif
-            xTaskCreate(vAppDetachedTask, ctxi->argv[0], 1024/*x 4 = 4096*/, ctxi, configMAX_PRIORITIES - 1, NULL);
+            if (pdPASS != xTaskCreate(vAppDetachedTask, ctxi->argv[0], 1024/*x 4 = 4096*/, ctxi, configMAX_PRIORITIES - 1, NULL)) {
+                goutf("Unable to start '%s'\n", ctxi->orig_cmd);
+                remove_ctx(ctxi); // closes the pipe also
+            }
             cleanup_ctx(ctx);
         } else {
             #if DEBUG_APP_LOAD
@@ -1306,13 +1320,17 @@ void __in_hfa() exec(cmd_ctx_t* ctx) { // like init proc flow
             #endif
             ctx->parent_task = xTaskGetCurrentTaskHandle();
             kbd_set_stdin_owner(ctx->pid);
-            xTaskCreate(vAppAttachedTask, ctx->argv[0], 1024/*x 4 = 4096*/, ctx, configMAX_PRIORITIES - 1, NULL);
-            #if DEBUG_APP_LOAD
-            goutf("ctx [%p], ulTaskNotifyTake[%p]\n", ctx, ctx->parent_task);
-            #endif
-            deliver_signals(ctx);
-            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-            deliver_signals(ctx);
+            if (pdPASS == xTaskCreate(vAppAttachedTask, ctx->argv[0], 1024/*x 4 = 4096*/, ctx, configMAX_PRIORITIES - 1, NULL)) {
+                #if DEBUG_APP_LOAD
+                goutf("ctx [%p], ulTaskNotifyTake[%p]\n", ctx, ctx->parent_task);
+                #endif
+                deliver_signals(ctx);
+                ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+                deliver_signals(ctx);
+            } else { // nobody will notify this task
+                goutf("Unable to start '%s'\n", ctx->orig_cmd);
+                ctx->stage = INVALIDATED;
+            }
             #if DEBUG_APP_LOAD
             goutf("ctx [%p], ulTaskNotifyTake passed\n", ctx);
             #endif
@@ -1338,6 +1356,10 @@ void __in_hfa() exec(cmd_ctx_t* ctx) { // like init proc flow
             #if DEBUG_APP_LOAD
             goutf("EXEC [%p] <<\n", ctx);
             #endif
+        }
+        if (ctx != first) { // was created for the pipe
+            pids->p[1] = first;
+            remove_ctx(ctx);
         }
         ctx = pipe_ctx;
     } while(ctx);
@@ -1481,6 +1503,8 @@ e:
         set_cp866_handler(0);
         /* ================================== */
         if (ctx->stage != PREPARED) { // it is expected cmd/cmd0 will prepare ctx for next run for application, in other case - cleanup ctx
+            remove_pipe(ctx);
+            cleanup_bootb_ctx(ctx);
             cleanup_ctx(ctx);
         }
     }
