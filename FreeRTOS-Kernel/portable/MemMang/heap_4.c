@@ -404,46 +404,80 @@ void __in_hfa() vPortFree( void * pv )
 
         heapVALIDATE_BLOCK_POINTER( pxLink );
         configASSERT( heapBLOCK_IS_ALLOCATED( pxLink ) != 0 );
-        configASSERT( pxLink->pxNextFreeBlock == NULL );
 
+        /* pxNextFreeBlock is not tested: it is the owner of the block, see vPortSetOwner(). */
         if( heapBLOCK_IS_ALLOCATED( pxLink ) != 0 )
         {
-            if( pxLink->pxNextFreeBlock == NULL )
+            /* The block is being returned to the heap - it is no longer
+             * allocated. */
+            heapFREE_BLOCK( pxLink );
+            #if ( configHEAP_CLEAR_MEMORY_ON_FREE == 1 )
             {
-                /* The block is being returned to the heap - it is no longer
-                 * allocated. */
-                heapFREE_BLOCK( pxLink );
-                #if ( configHEAP_CLEAR_MEMORY_ON_FREE == 1 )
+                /* Check for underflow as this can occur if xBlockSize is
+                 * overwritten in a heap block. */
+                if( heapSUBTRACT_WILL_UNDERFLOW( pxLink->xBlockSize, xHeapStructSize ) == 0 )
                 {
-                    /* Check for underflow as this can occur if xBlockSize is
-                     * overwritten in a heap block. */
-                    if( heapSUBTRACT_WILL_UNDERFLOW( pxLink->xBlockSize, xHeapStructSize ) == 0 )
-                    {
-                        ( void ) memset( puc + xHeapStructSize, 0, pxLink->xBlockSize - xHeapStructSize );
-                    }
+                    ( void ) memset( puc + xHeapStructSize, 0, pxLink->xBlockSize - xHeapStructSize );
                 }
-                #endif
+            }
+            #endif
 
-                vTaskSuspendAll();
-                {
-                    /* Add this block to the list of free blocks. */
-                    xFreeBytesRemaining += pxLink->xBlockSize;
-                    traceFREE( pv, pxLink->xBlockSize );
-                    prvInsertBlockIntoFreeList( ( ( BlockLink_t * ) pxLink ) );
-                    xNumberOfSuccessfulFrees++;
-                }
-                ( void ) xTaskResumeAll();
-            }
-            else
+            vTaskSuspendAll();
             {
-                mtCOVERAGE_TEST_MARKER();
+                /* Add this block to the list of free blocks. */
+                xFreeBytesRemaining += pxLink->xBlockSize;
+                traceFREE( pv, pxLink->xBlockSize );
+                prvInsertBlockIntoFreeList( ( ( BlockLink_t * ) pxLink ) );
+                xNumberOfSuccessfulFrees++;
             }
+            ( void ) xTaskResumeAll();
         }
         else
         {
             mtCOVERAGE_TEST_MARKER();
         }
     }
+}
+/*-----------------------------------------------------------*/
+
+/* pxNextFreeBlock is used by the free blocks only. For the allocated one it is the owner: the context of the process,
+ * or NULL, in case of the block belongs to the kernel. */
+void __in_hfa() vPortSetOwner( void * pv, const void * pvOwner )
+{
+    ( ( BlockLink_t * ) ( ( uint8_t * ) pv - xHeapStructSize ) )->pxNextFreeBlock = ( BlockLink_t * ) pvOwner;
+}
+
+/* Frees the blocks of the owner between pvStart and pvEnd (NULL - the heap is not in use yet). */
+void __in_hfa() vPortFreeOwnedRange( const void * pvOwner, void * pvStart, const void * pvEnd )
+{
+    uint8_t * puc = ( uint8_t * ) ( ( ( portPOINTER_SIZE_TYPE ) pvStart + portBYTE_ALIGNMENT_MASK ) & ~( ( portPOINTER_SIZE_TYPE ) portBYTE_ALIGNMENT_MASK ) );
+
+    vTaskSuspendAll();
+    while( puc < ( const uint8_t * ) pvEnd )
+    {
+        BlockLink_t * pxBlock = ( BlockLink_t * ) puc;
+        const size_t xSize = pxBlock->xBlockSize & ~heapBLOCK_ALLOCATED_BITMASK;
+
+        if( xSize < xHeapStructSize || xSize > ( size_t ) ( ( const uint8_t * ) pvEnd - puc ) )
+        {
+            break; /* The header is overwritten, so the next block is unknown. */
+        }
+
+        if( heapBLOCK_IS_ALLOCATED( pxBlock ) != 0 && pxBlock->pxNextFreeBlock == pvOwner )
+        {
+            vPortFree( puc + xHeapStructSize );
+        }
+
+        puc += xSize;
+    }
+    ( void ) xTaskResumeAll();
+}
+
+void vPortFreeOwnedPsram( const void * pvOwner );
+void __in_hfa() vPortFreeOwned( const void * pvOwner )
+{
+    vPortFreeOwnedRange( pvOwner, ucHeap, pxEnd );
+    if( butter_psram_size ) vPortFreeOwnedPsram( pvOwner );
 }
 /*-----------------------------------------------------------*/
 size_t __in_hfa() xPortGetFreeHeapSizePsram( void );

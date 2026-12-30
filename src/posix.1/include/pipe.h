@@ -22,3 +22,12 @@ typedef struct FDESC_s {
     pipe_buf_t*  pipe;   // != NULL => это pipe-дескриптор
     int          pipe_end; // 0 = read, 1 = write
 } FDESC;
+
+#define FD_NO_FILE ((FIL*)-1) // fp of a closed descriptor (0 is stdin)
+
+inline static bool is_closed_desc(const FDESC* fd) {
+    if (!fd) return true;
+    if (fd->pipe) return false;  // pipe fd — always open until explicitly closed
+    if (fd->fp == FD_NO_FILE) return true;
+    return (intptr_t)fd->fp > 2 /* stderr */ && fd->fp->obj.fs == 0;
+}

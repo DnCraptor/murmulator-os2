@@ -364,46 +364,46 @@ void __in_hfa() vPortFreePsram( void * pv )
 
         heapVALIDATE_BLOCK_POINTER( pxLink );
         configASSERT( heapBLOCK_IS_ALLOCATED( pxLink ) != 0 );
-        configASSERT( pxLink->pxNextFreeBlock == NULL );
 
+        /* pxNextFreeBlock is not tested: it is the owner of the block, see vPortSetOwner(). */
         if( heapBLOCK_IS_ALLOCATED( pxLink ) != 0 )
         {
-            if( pxLink->pxNextFreeBlock == NULL )
+            /* The block is being returned to the heap - it is no longer
+             * allocated. */
+            heapFREE_BLOCK( pxLink );
+            #if ( configHEAP_CLEAR_MEMORY_ON_FREE == 1 )
             {
-                /* The block is being returned to the heap - it is no longer
-                 * allocated. */
-                heapFREE_BLOCK( pxLink );
-                #if ( configHEAP_CLEAR_MEMORY_ON_FREE == 1 )
+                /* Check for underflow as this can occur if xBlockSize is
+                 * overwritten in a heap block. */
+                if( heapSUBTRACT_WILL_UNDERFLOW( pxLink->xBlockSize, xHeapStructSize ) == 0 )
                 {
-                    /* Check for underflow as this can occur if xBlockSize is
-                     * overwritten in a heap block. */
-                    if( heapSUBTRACT_WILL_UNDERFLOW( pxLink->xBlockSize, xHeapStructSize ) == 0 )
-                    {
-                        ( void ) memset( puc + xHeapStructSize, 0, pxLink->xBlockSize - xHeapStructSize );
-                    }
+                    ( void ) memset( puc + xHeapStructSize, 0, pxLink->xBlockSize - xHeapStructSize );
                 }
-                #endif
+            }
+            #endif
 
-                vTaskSuspendAll();
-                {
-                    /* Add this block to the list of free blocks. */
-                    xFreeBytesRemaining += pxLink->xBlockSize;
-                    traceFREE( pv, pxLink->xBlockSize );
-                    prvInsertBlockIntoFreeList( ( ( BlockLink_t * ) pxLink ) );
-                    xNumberOfSuccessfulFrees++;
-                }
-                ( void ) xTaskResumeAll();
-            }
-            else
+            vTaskSuspendAll();
             {
-                mtCOVERAGE_TEST_MARKER();
+                /* Add this block to the list of free blocks. */
+                xFreeBytesRemaining += pxLink->xBlockSize;
+                traceFREE( pv, pxLink->xBlockSize );
+                prvInsertBlockIntoFreeList( ( ( BlockLink_t * ) pxLink ) );
+                xNumberOfSuccessfulFrees++;
             }
+            ( void ) xTaskResumeAll();
         }
         else
         {
             mtCOVERAGE_TEST_MARKER();
         }
     }
+}
+/*-----------------------------------------------------------*/
+
+void vPortFreeOwnedRange( const void * pvOwner, void * pvStart, const void * pvEnd );
+void __in_hfa() vPortFreeOwnedPsram( const void * pvOwner )
+{
+    vPortFreeOwnedRange( pvOwner, ucHeap, pxEnd );
 }
 /*-----------------------------------------------------------*/
 

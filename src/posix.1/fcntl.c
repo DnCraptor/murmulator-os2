@@ -251,7 +251,8 @@ static FRESULT __in_hfa() append_to_extfs(posix_link_t* lnk) {
     if (!pf) { return FR_DISK_ERR; } // ??
     FRESULT r = f_open(pf, "/.extfs", FA_OPEN_ALWAYS | FA_WRITE);
     if (r != FR_OK) goto ex;
-    r = f_lseek(pf, f_size(pf));
+    const FSIZE_t end = f_size(pf);
+    r = f_lseek(pf, end);
     if (r != FR_OK) goto err;
     UINT bw;
     f_write(pf, &lnk->type, 1, &bw);
@@ -273,11 +274,18 @@ _Static_assert(sizeof(((posix_link_t*)0)->desc.mode) == sizeof(((posix_link_t*)0
     f_write(pf, lnk->fname, sz, &bw);
     // desc.mode и hlink.ohash — одно поле union (см. static_assert выше),
     // поэтому запись через desc.mode корректна для всех типов записей.
-    f_write(pf, &lnk->desc.mode, sizeof(lnk->desc.mode), &bw);
+    UINT last = sizeof(lnk->desc.mode);
+    r = f_write(pf, &lnk->desc.mode, last, &bw);
     if (lnk->type == 'H') {
         sz = (uint16_t)strlen(lnk->hlink.ofname);
         f_write(pf, &sz, sizeof(sz), &bw);
-        f_write(pf, lnk->hlink.ofname, sz, &bw);
+        last = sz;
+        r = f_write(pf, lnk->hlink.ofname, last, &bw);
+    }
+    if (r == FR_OK && bw != last) { // the disk is full: a part of the record makes unreadable all next ones
+        f_lseek(pf, end);
+        f_truncate(pf);
+        r = FR_DENIED;
     }
 err:
     f_close(pf);
@@ -459,15 +467,16 @@ void __in_hfa() cleanup_pfiles(cmd_ctx_t* ctx) {
         }
         FIL* fp = fd->fp;
         if ((intptr_t)fp > STDERR_FILENO) {
-            if (fp->pending_descriptors > 0) {
+            if (fp->pending_descriptors > 0) { // other descriptor still uses it
                 fp->pending_descriptors--;
-                continue;
+            } else {
+                if (fp->obj.fs != 0) {
+                    f_close(fp);
+                }
+                vPortFree(fp);
             }
-            if (fp->obj.fs != 0) {
-                f_close(fp);
-            }
-            vPortFree(fp);
         }
+        vPortFree(fd->path);
         vPortFree(fd);
     }
     vPortFree(ctx->pfiles->p);  // освобождаем внутренний массив указателей
@@ -539,19 +548,14 @@ static int __in_hfa() map_ff_fresult_to_errno(FRESULT fr) {
     }
 }
 
-inline static bool is_closed_desc(const FDESC* fd) {
-    if (!fd) return true;
-    if (fd->pipe) return false;  // pipe fd — always open until explicitly closed
-    if (!fd->fp) return true;
-    return (intptr_t)fd->fp > STDERR_FILENO && fd->fp->obj.fs == 0;
-}
-
 static FDESC* __in_hfa() array_lookup_first_closed(array_t* arr, size_t* pn) {
     for (size_t i = 3; i < arr->size; ++i) {
         FDESC* fd = (FDESC*)array_get_at(arr, i);
         if (!fd) continue; // placeholder, just skip it
-        if (!fd->fp) {
-            fd->fp = (FIL*)pvPortCalloc(1, sizeof(FIL));
+        if (!fd->pipe && fd->fp == FD_NO_FILE) {
+            FIL* fp = (FIL*)pvPortCalloc(1, sizeof(FIL));
+            if (!fp) return NULL;
+            fd->fp = fp;
             *pn = i;
             return fd;
         }
@@ -656,15 +660,17 @@ int __in_hfa() __openat(int dfd, const char* _path, int flags, mode_t mode) {
     BYTE ff_mode = map_flags_to_ff_mode(flags);
     FRESULT fr = f_open(pf, path, ff_mode);
     if (fr != FR_OK) {
-err:
         vPortFree(path);
         errno = map_ff_fresult_to_errno(fr);
         return -1;
     }
-    fd->path = path;
+    int err;
     FILINFO fno;
     fr = f_stat(path, &fno);
-    if (fr != FR_OK) goto err;
+    if (fr != FR_OK) {
+        err = map_ff_fresult_to_errno(fr);
+        goto close;
+    }
     pf->ctime = fatfs_to_time_t(fno.fdate, fno.ftime);
     uint32_t hash = get_hash(path);
     posix_link_t* lnk = lookup_exact(hash, path);
@@ -674,10 +680,8 @@ err:
         lnk = posix_add_link(hash, path, 'O', pf->mode, 0, false);
         if (!lnk) {
             xTaskResumeAll();
-            f_close(pf);          // закрываем файл который уже открыли
-            vPortFree(path);
-            errno = ENOMEM;
-            return -1;
+            err = ENOMEM;
+            goto close;
         }
         FRESULT fr = append_to_extfs(lnk);
         xTaskResumeAll();
@@ -686,14 +690,18 @@ err:
             // до перезагрузки работать будет, после — нет.
             // Решаем: либо считаем это некритичным (предупреждение),
             // либо откатываем полностью.
-            f_close(pf);
-            vPortFree(path);
-            errno = EIO;
-            return -1;
+            err = fr == FR_DENIED ? ENOSPC : EIO;
+            goto close;
         }
     }
+    fd->path = path; // it is freed together with the descriptor
     errno = 0;
     return (int)n;
+close:
+    f_close(pf); // закрываем файл который уже открыли
+    vPortFree(path);
+    errno = err;
+    return -1;
 }
 
 int __in_hfa() __close(int fildes) {
@@ -720,7 +728,7 @@ int __in_hfa() __close(int fildes) {
             vPortFree(pb);
         }
         fd->pipe = NULL;
-        fd->fp   = NULL;  // is_closed_desc увидит !fd->fp → true
+        fd->fp   = FD_NO_FILE;  // is_closed_desc → true
         fd->flags = 0;
         fd->path  = NULL;
         // fd остаётся в pfiles — переиспользуется при следующем open
@@ -728,15 +736,17 @@ int __in_hfa() __close(int fildes) {
         return 0;
     }
     FIL* fp = fd->fp;
-    if ((intptr_t)fp <= STDERR_FILENO) {  // just ignore close request for std descriptors
+    const bool std = (intptr_t)fp <= STDERR_FILENO;
+    if (std && fildes <= STDERR_FILENO) {  // just ignore close request for std descriptors
         errno = 0;
         return 0;
     }
-    if (fp->pending_descriptors) {
-        --fp->pending_descriptors;
-        fd->fp = 0; // it was a pointer to other FIL in other descriptor, so cleanup it, to do not use by FDESC in 2 places
+    vPortFree(fd->path); // each descriptor has its own copy
+    fd->path = 0;
+    if (std || fp->pending_descriptors) {
+        if (!std) --fp->pending_descriptors;
+        fd->fp = FD_NO_FILE; // it was a pointer to other FIL in other descriptor, so cleanup it, to do not use by FDESC in 2 places
         fd->flags = 0;
-        fd->path = 0;
         errno = 0;
         return 0;
     }
@@ -1073,6 +1083,33 @@ static int pipe_write(FDESC* fd, const void* buf, size_t count) {
     return (int)written;
 }
 
+static int __in_hfa() read_file(FIL* fp, void* buf, size_t count) {
+    UINT br;
+    FRESULT fr = f_read(fp, buf, count, &br);
+    if (fr != FR_OK) {
+        errno = map_ff_fresult_to_errno(fr);
+        return -1;
+    }
+    errno = 0;
+    return br;
+}
+
+// It is not an error for f_write(), if the disk is full: it writes less bytes, than it was requested
+static int __in_hfa() write_file(FIL* fp, const void* buf, size_t count) {
+    UINT bw = 0;
+    FRESULT fr = f_write(fp, buf, count, &bw);
+    if (fr != FR_OK) {
+        errno = fp->chained ? EPIPE : map_ff_fresult_to_errno(fr); // nobody reads the pipe
+        return -1;
+    }
+    if (!bw && count) {
+        errno = ENOSPC;
+        return -1;
+    }
+    errno = 0;
+    return bw;
+}
+
 int __in_hfa() __read(int fildes, void *buf, size_t count) {
     if (!buf) {
         errno = EFAULT;
@@ -1093,6 +1130,9 @@ int __in_hfa() __read(int fildes, void *buf, size_t count) {
         return pipe_read(fd, buf, count);
     }
     FIL* fp = fd->fp;
+    if ((intptr_t)fp == STDIN_FILENO && ctx->std_in) { // "from" in pipe
+        return read_file(ctx->std_in, buf, count);
+    }
     if ((intptr_t)fp == STDIN_FILENO) {
         char *p = (char*)buf;
         size_t n = 0;
@@ -1118,14 +1158,7 @@ int __in_hfa() __read(int fildes, void *buf, size_t count) {
     }
     
     if ( fp->mode & (S_IRUSR | S_IRGRP | S_IROTH) ) {
-        UINT br;
-        FRESULT fr = f_read(fp, buf, count, &br);
-        if (fr != FR_OK) {
-            errno = map_ff_fresult_to_errno(fr);
-            return -1;
-        }
-        errno = 0;
-        return br;
+        return read_file(fp, buf, count);
     }
     errno = EACCES;
     return -1;
@@ -1170,6 +1203,10 @@ e:
         goto nperm;
     }
     if ((intptr_t)fp <= STDERR_FILENO) {
+        FIL* out = (intptr_t)fp == STDOUT_FILENO ? ctx->std_out : ctx->std_err;
+        if (out) { // redirected by the shell to the file or to the pipe
+            return write_file(out, buf, count);
+        }
 		// TODO: tune up tty
 		char* b = pvPortMalloc(count + 1);
 		if (!b) { errno = ENOMEM; return -1; }
@@ -1185,15 +1222,8 @@ e:
         return -1;
     }
     if ( fp->mode & (S_IWUSR | S_IWGRP | S_IWOTH) ) {
-        UINT br;
     /// TODO: support devices
-        FRESULT fr = f_write(fp, buf, count, &br);
-        if (fr != FR_OK) {
-            errno = map_ff_fresult_to_errno(fr);
-            return -1;
-        }
-        errno = 0;
-        return br;
+        return write_file(fp, buf, count);
     }
 nperm:
     errno = EACCES;
@@ -1226,16 +1256,16 @@ int __in_hfa() __dup(int oldfd) {
         goto e;
     }
     FIL* fp = fd->fp;
-    char* orig_path = fd->path;
     FDESC* nfd = (FDESC*)pvPortCalloc(1, sizeof(FDESC));
     if (!nfd) { errno = ENOMEM; return -1; }
     nfd->fp       = fp;
     nfd->flags    = 0;
-    nfd->path     = orig_path;
+    nfd->path     = copy_str(fd->path);
     nfd->pipe     = fd->pipe;
     nfd->pipe_end = fd->pipe_end;
     int res = array_push_back(ctx->pfiles, nfd);
     if (!res) {
+        vPortFree(nfd->path);
         vPortFree(nfd);
         errno = ENOMEM;
         return -1;
@@ -1245,7 +1275,7 @@ int __in_hfa() __dup(int oldfd) {
         if (fd->pipe_end == 0) fd->pipe->readers++;
         else                   fd->pipe->writers++;
         xSemaphoreGive(fd->pipe->mutex);
-    } else {
+    } else if ((intptr_t)fp > STDERR_FILENO) {
         ++fp->pending_descriptors;
     }
     errno = 0;
@@ -1267,7 +1297,7 @@ int __in_hfa() __dup3(int oldfd, int newfd, int flags) {
     if (fd0 == 0 || is_closed_desc(fd0)) goto e;
     FDESC* fd1 = (FDESC*)array_get_at(ctx->pfiles, newfd);
     if (fd1 == 0) {
-        if (array_resize(ctx->pfiles, newfd + 1) < 0) {
+        if ((size_t)newfd >= ctx->pfiles->size && array_resize(ctx->pfiles, newfd + 1) < 0) {
             errno = ENOMEM;
             return -1;
         }
@@ -1286,7 +1316,8 @@ int __in_hfa() __dup3(int oldfd, int newfd, int flags) {
     }
     fd1->fp = fp0;
     fd1->flags = 0;
-    fd1->path = fd0->path;
+    vPortFree(fd1->path);
+    fd1->path = copy_str(fd0->path);
     fd1->pipe     = fd0->pipe;
     fd1->pipe_end = fd0->pipe_end;
     if (fd0->pipe) {
@@ -1294,7 +1325,7 @@ int __in_hfa() __dup3(int oldfd, int newfd, int flags) {
         if (fd0->pipe_end == 0) fd0->pipe->readers++;
         else                    fd0->pipe->writers++;
         xSemaphoreGive(fd0->pipe->mutex);
-    } else {
+    } else if ((intptr_t)fp0 > STDERR_FILENO) {
         fp0->pending_descriptors++;
     }
     ctx->pfiles->p[newfd] = fd1;
@@ -2002,6 +2033,7 @@ int __pipe2(int pipefd[2], int flags) {
         n_rd = array_push_back(ctx->pfiles, rd);
         if (!n_rd) { vPortFree(rd); rd = NULL; goto oom; }
     }
+    vPortFree(rd->fp); // of the closed descriptor
     rd->fp       = (FIL*)STDIN_FILENO;
     rd->pipe     = pb;
     rd->pipe_end = 0;
@@ -2016,6 +2048,7 @@ int __pipe2(int pipefd[2], int flags) {
         n_wr = array_push_back(ctx->pfiles, wr);
         if (!n_wr) { vPortFree(wr); wr = NULL; goto oom; }
     }
+    vPortFree(wr->fp);
     wr->fp       = (FIL*)STDOUT_FILENO;
     wr->pipe     = pb;
     wr->pipe_end = 1;
@@ -2031,8 +2064,8 @@ int __pipe2(int pipefd[2], int flags) {
 oom:
     // rd/wr могут быть переиспользованными слотами — не освобождаем,
     // только сбрасываем pipe-поля если успели выставить
-    if (rd && rd->pipe) { rd->pipe = NULL; rd->fp = NULL; rd->flags = 0; }
-    if (wr && wr->pipe) { wr->pipe = NULL; wr->fp = NULL; wr->flags = 0; }
+    if (rd && rd->pipe) { rd->pipe = NULL; rd->fp = FD_NO_FILE; rd->flags = 0; }
+    if (wr && wr->pipe) { wr->pipe = NULL; wr->fp = FD_NO_FILE; wr->flags = 0; }
     vSemaphoreDelete(pb->mutex);
     vPortFree(pb);
     errno = ENOMEM;

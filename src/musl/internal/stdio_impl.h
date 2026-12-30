@@ -51,7 +51,7 @@ struct _IO_FILE {
 	size_t buf_size;
 	FILE *prev, *next;
 	int fd;
-	int pipe_pid;
+	void *owner; /* cmd_ctx_t* of the process */
 	long lockcount;
 	int mode;
 	volatile int lock;
@@ -66,17 +66,11 @@ struct _IO_FILE {
 	struct __locale_struct *locale;
 };
 
-extern hidden FILE *volatile __stdin_used;
-extern hidden FILE *volatile __stdout_used;
-extern hidden FILE *volatile __stderr_used;
-
-
 hidden int __lockfile(FILE *);
 hidden void __unlockfile(FILE *);
 
 hidden size_t __stdio_read(FILE *, unsigned char *, size_t);
 hidden size_t __stdio_write(FILE *, const unsigned char *, size_t);
-hidden size_t __stdout_write(FILE *, const unsigned char *, size_t);
 hidden off_t __stdio_seek(FILE *, off_t, int);
 hidden int __stdio_close(FILE *);
 
@@ -104,8 +98,9 @@ hidden FILE *__fdopen(int, const char *);
 hidden int __fmodeflags(const char *);
 
 hidden FILE *__ofl_add(FILE *f);
-hidden FILE **__ofl_lock(void);
-hidden void __ofl_unlock(void);
+hidden void __ofl_del(FILE *f);
+hidden FILE *__ofl_next(void *owner, FILE *f);
+hidden void __stdio_free(void *owner);
 
 struct __pthread;
 hidden void __register_locked_file(FILE *, struct __pthread *);

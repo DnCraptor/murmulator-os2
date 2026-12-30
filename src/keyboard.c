@@ -32,9 +32,11 @@ kbd_state_t* get_kbd_state(void) {
     return &ks;
 }
 
+static void waiter_deallocator(void* th) {} // the list does not own the tasks
+
 static inline void ensure_stdin_waiters(void) {
     if (!stdin_waiters) {
-        stdin_waiters = new_list_v(NULL, NULL, NULL);
+        stdin_waiters = new_list_v(NULL, waiter_deallocator, NULL);
     }
 }
 

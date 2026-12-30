@@ -350,13 +350,6 @@ search_zombie:
 // TODO: -> .h
 void init_pfiles(cmd_ctx_t* ctx);
 
-inline static bool is_closed_desc(const FDESC* fd) {
-    if (!fd) return true;
-    if (fd->pipe) return false;  // pipe fd — always open until explicitly closed
-    if (!fd->fp) return true;
-    return (intptr_t)fd->fp > STDERR_FILENO && fd->fp->obj.fs == 0;
-}
-
 void* alloc_file(void);
 void dealloc_file(void* p);
 void* alloc_dir(void);
@@ -492,8 +485,8 @@ static cmd_ctx_t* prep_ctx(
             cfd = (FDESC*)pvPortCalloc(1, sizeof(FDESC));
             cfd->fp    = pfd->fp;
             cfd->flags = pfd->flags;
-            cfd->path  = pfd->path;  // разделяем строку пути (только чтение)
-            if (cfd->fp && !pfd->pipe && (intptr_t)cfd->fp > STDERR_FILENO) {
+            cfd->path  = copy_str(pfd->path);
+            if (!pfd->pipe && (intptr_t)cfd->fp > STDERR_FILENO) {
                 cfd->fp->pending_descriptors++;
             }
             cfd->pipe     = pfd->pipe;
@@ -596,6 +589,7 @@ out:
 static int apply_proc_attr(cmd_ctx_t* child,
                            const posix_spawnattr_t *attr)
 {
+    child->stack_size = attr && attr->stack_size ? attr->stack_size : default_stack;
     if (!attr) return 0;
 
     // --- RESETIDS ---
@@ -611,8 +605,6 @@ static int apply_proc_attr(cmd_ctx_t* child,
             pg = child->pid;
         child->pgid = pg;
     }
-
-    child->stack_size = attr->stack_size ? attr->stack_size : default_stack;
 
     // --- SETSID ---
     if (attr->flags & POSIX_SPAWN_SETSID) {
@@ -688,21 +680,6 @@ int __posix_spawn(
     if (pid_out)
         *pid_out = (pid_t)child->pid;
     return 0;
-}
-
-static void close_fd_for_ctx(cmd_ctx_t* ctx, FDESC* fd) {
-    FIL* fp = fd->fp;
-    if ((intptr_t)fp <= STDERR_FILENO) {  // just ignore close request for std descriptors
-        return;
-    }
-    if (fp->pending_descriptors) {
-        --fp->pending_descriptors;
-        fd->fp = 0; // it was a pointer to other FIL in other descriptor, so cleanup it, to do not use by FDESC in 2 places
-        fd->flags = 0;
-        fd->path = 0;
-        return;
-    }
-    f_close(fp);
 }
 
 int __execve(const char *pathname, char *const argv[], char *const envp[])
@@ -797,8 +774,7 @@ set_cp866_handler(0);
             if (!fd) continue;
             if (is_closed_desc(fd)) continue;
             if (fd->flags & FD_CLOEXEC) {
-                // локальный helper, аналог __close, но по ctx
-                close_fd_for_ctx(ctx, fd);
+                __close(i);
             }
         }
     }

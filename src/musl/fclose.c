@@ -29,14 +29,7 @@ int __libc() __fclose(FILE *f)
 
 	__unlist_locked_file(f);
 
-	FILE **head = __ofl_lock();
-	if (f->prev) f->prev->next = f->next;
-	if (f->next) f->next->prev = f->prev;
-	if (*head == f) *head = f->next;
-	__ofl_unlock();
-
-	free(f->getln_buf);
-	free(f);
+	__ofl_del(f);
 
 	return r;
 }

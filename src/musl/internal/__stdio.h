@@ -115,13 +115,9 @@ typedef union _G_fpos64_t {
 	double __align;
 } fpos_t;
 
-extern FILE *const stdin;
-extern FILE *const stdout;
-extern FILE *const stderr;
-
-#define stdin  (stdin)
-#define stdout (stdout)
-#define stderr (stderr)
+#define stdin  (__stdin())
+#define stdout (__stdout())
+#define stderr (__stderr())
 
 int __vfprintf(FILE *restrict f, const char *restrict fmt, va_list ap);
 size_t __fwritex(const unsigned char *restrict s, size_t l, FILE *restrict f);

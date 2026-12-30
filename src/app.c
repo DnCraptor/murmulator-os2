@@ -825,6 +825,8 @@ volatile bootb_sig_ptr_t bootb_sync_signal = NULL;
 void vShowAlloc( void );
 #endif
 
+void __stdio_exit(void); // musl/__stdio_exit.c
+
 void __in_hfa() exec_sync(cmd_ctx_t* ctx) {
     #if DEBUG_APP_LOAD
          goutf("orig_cmd: [%p] %s, pipe: [%p] ", ctx, ctx->orig_cmd, ctx->next);
@@ -845,6 +847,9 @@ void __in_hfa() exec_sync(cmd_ctx_t* ctx) {
     #if DEBUG_APP_LOAD
     goutf("__required_m_api_verion: [%p]\n", bootb_ctx->req_ver_fn);
     #endif
+    // Applications, which are written for the system API (they provide the version), may leave something for the kernel
+    // (a font, for example), so in foreground only memory of libc applications is freed by the system
+    if (ctx == get_cmd_startup_ctx()) ctx->own_allocs = !bootb_ctx->req_ver_fn;
     int rav = bootb_ctx->req_ver_fn ? bootb_ctx->req_ver_fn() : MIN_API_VERSION;
     #if DEBUG_APP_LOAD
     goutf("rav: %d\n", rav);
@@ -883,6 +888,7 @@ void __in_hfa() exec_sync(cmd_ctx_t* ctx) {
         gouta("_fini done\n");
         #endif
     }
+    __stdio_exit();
     ctx->ret_code = res;
 }
 
@@ -955,8 +961,10 @@ void __in_hfa() __exit(int status) {
             gouta("_fini done\n");
             #endif
         }
+        __stdio_exit();
         ctx->ret_code = status;
         if (ctx->parent_task) {
+            if (ctx->stage != PREPARED) ctx->stage = ZOMBIE; // waitpid() looks for it
             xTaskNotifyGive(ctx->parent_task);
         } else {
             remove_ctx(ctx); // detached case, noboty can cleanup it except there
@@ -965,8 +973,6 @@ void __in_hfa() __exit(int status) {
     vTaskDelete( NULL );
     __unreachable();
 }
-
-void deliver_signals(cmd_ctx_t *ctx);
 
 void __in_hfa() exec(cmd_ctx_t* ctx) { // like init proc flow
     cmd_ctx_t* const first = ctx;
@@ -998,9 +1004,7 @@ void __in_hfa() exec(cmd_ctx_t* ctx) { // like init proc flow
                 #if DEBUG_APP_LOAD
                 goutf("ctx [%p], ulTaskNotifyTake[%p]\n", ctx, ctx->parent_task);
                 #endif
-                deliver_signals(ctx);
-                ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-                deliver_signals(ctx);
+                ulTaskNotifyTake(pdTRUE, portMAX_DELAY); // the application delivers its signals itself, there they can finish this task only
             } else { // nobody will notify this task
                 goutf("Unable to start '%s'\n", ctx->orig_cmd);
                 ctx->stage = INVALIDATED;

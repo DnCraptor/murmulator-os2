@@ -1,25 +1,22 @@
 #include "internal/stdio_impl.h"
 #include "internal/__stdio.h"
+#include "cmd.h"
 #include "sys_table.h"
-
-/* stdout.c will override this if linked */
-static FILE *volatile dummy = 0;
-weak_alias(dummy, __stdout_used);
-weak_alias(dummy, __stderr_used);
 
 int __libc() __fflush(FILE *f)
 {
 	if (!f) {
 		int r = 0;
-		if (__stdout_used) r |= __fflush(__stdout_used);
-		if (__stderr_used) r |= __fflush(__stderr_used);
+		cmd_ctx_t* ctx = get_cmd_ctx();
+		if (!ctx) return 0;
+		if (ctx->stdio[1]) r |= __fflush(ctx->stdio[1]);
+		if (ctx->stdio[2]) r |= __fflush(ctx->stdio[2]);
 
-		for (f=*__ofl_lock(); f; f=f->next) {
+		while ((f = __ofl_next(ctx, f))) {
 			FLOCK(f);
 			if (f->wpos != f->wbase) r |= __fflush(f);
 			FUNLOCK(f);
 		}
-		__ofl_unlock();
 
 		return r;
 	}

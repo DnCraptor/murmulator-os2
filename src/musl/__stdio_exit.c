@@ -1,11 +1,7 @@
 #include "internal/stdio_impl.h"
 #include "internal/__stdio.h"
+#include "cmd.h"
 #include "sys_table.h"
-
-static FILE *volatile dummy_file = 0;
-weak_alias(dummy_file, __stdin_used);
-weak_alias(dummy_file, __stdout_used);
-weak_alias(dummy_file, __stderr_used);
 
 static void __libc() close_file(FILE *f)
 {
@@ -15,13 +11,13 @@ static void __libc() close_file(FILE *f)
 	if (f->rpos != f->rend) f->seek(f, f->rpos-f->rend, SEEK_CUR);
 }
 
+// The current process is finished: write all, that is still in the buffers
 void __libc() __stdio_exit(void)
 {
-	FILE *f;
-	for (f=*__ofl_lock(); f; f=f->next) close_file(f);
-	close_file(__stdin_used);
-	close_file(__stdout_used);
-	close_file(__stderr_used);
+	cmd_ctx_t* ctx = get_cmd_ctx();
+	if (!ctx) return;
+	for (FILE *f = 0; (f = __ofl_next(ctx, f)); ) close_file(f);
+	for (int fd = 0; fd < 3; ++fd) close_file(ctx->stdio[fd]);
 }
 
 weak_alias(__stdio_exit, __stdio_exit_needed);

@@ -14,17 +14,12 @@ void kbd_remove_stdin_waiter(TaskHandle_t th);
 void deliver_signals(cmd_ctx_t *ctx);
 extern volatile int __c; // keyboard.c
 
-inline static bool is_closed_desc(const FDESC* fd) {
-    if (!fd) return true;
-    if (fd->pipe) return false;  // pipe fd — always open until explicitly closed
-    if (!fd->fp) return true;
-    return (intptr_t)fd->fp > STDERR_FILENO && fd->fp->obj.fs == 0;
-}
-
 static short poll_fd_events(int fd, short events)
 {
     // stdin
     if (fd == 0) {
+        cmd_ctx_t* ctx = get_cmd_ctx();
+        if (ctx && ctx->std_in) return events & POLLIN; // "from" in pipe
         short re = 0;
         if ((events & POLLIN) && __c)
             re |= POLLIN;

@@ -126,18 +126,19 @@ typedef long time_t;
 #endif
 
 /* Structure describing a file */
+/* The layout is the same for the kernel and applications: the types above may come from the toolchain with other sizes. */
 struct stat {
-    dev_t     st_dev;     /* ID of device containing file */
-    ino_t     st_ino;     /* inode number */
-    mode_t    st_mode;    /* file type and mode (permissions) */
-    nlink_t   st_nlink;   /* number of hard links */
-    uid_t     st_uid;     /* user ID of owner */
-    gid_t     st_gid;     /* group ID of owner */
-    dev_t     st_rdev;    /* device ID (if special file) */
-    off_t     st_size;    /* total size, in bytes */
-    time_t    st_atime;   /* time of last access */
-    time_t    st_mtime;   /* time of last modification (content) */
-    time_t    st_ctime;   /* time of last status (metadata) or content change */
+    unsigned long st_dev;     /* ID of device containing file */
+    unsigned long st_ino;     /* inode number */
+    unsigned int  st_mode;    /* file type and mode (permissions) */
+    unsigned int  st_nlink;   /* number of hard links */
+    unsigned int  st_uid;     /* user ID of owner */
+    unsigned int  st_gid;     /* group ID of owner */
+    unsigned long st_rdev;    /* device ID (if special file) */
+    long long     st_size;    /* total size, in bytes */
+    long          st_atime;   /* time of last access */
+    long          st_mtime;   /* time of last modification (content) */
+    long          st_ctime;   /* time of last status (metadata) or content change */
 };
 
 /**

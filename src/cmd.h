@@ -114,7 +114,8 @@ typedef struct cmd_ctx {
     uint32_t sig_default;        // маска сигналов с дефолтным действием
     array_t /*of FDESC*/ *pfiles; // open files per process
     array_t /*of DIR*/ *pdirs; // open directories per process
-    list_t /*of void*/ *pallocs; // related to the process allocations
+    bool own_allocs; // memory, allocated by the process, is freed together with the context
+    struct _IO_FILE* stdio[3]; // stdin, stdout and stderr of the process, 0 - not used yet
     int proc_errno;
     mode_t umask;
     uint32_t stack_size; // in 32-bit words

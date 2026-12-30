@@ -17,6 +17,7 @@ size_t __in_hfa() get_heap_total() {
     return configTOTAL_HEAP_SIZE + butter_psram_size;
 }
 char* __in_hfa() copy_str(const char* s) {
+    if (!s) return NULL;
     char* res = (char*)pvPortMalloc(strlen(s) + 1);
     if (!res) return NULL;
     strcpy(res, s);
@@ -126,6 +127,9 @@ void __in_hfa() cleanup_ctx(cmd_ctx_t* src) {
         src->user_data = 0;
     }
     src->force_flash = false;
+    src->sig_pending = 0; // the next application should not get the signals and use the handlers of this one
+    src->sig_blocked = 0;
+    memset(src->sig_handler, 0, sizeof(src->sig_handler));
     cleanup_pfiles(src);
     __free_ctx(src);
     // gouta("cleanup_ctx <<\n");
