@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.0 - 2026-12-30
+M-API v.31
+- Software composite TV output (SOFTTV, NTSC) on the pins of VGA/RGB, it is based on the driver of pico-launcher. The firmware has 53x30 text mode, `softtv.drv` adds 320x240 graphics.
+- It is selected by [5] on start ([4] for a build without TFT) or by `DRIVER=SOFTTV` in the config.sys. It is not available on boards with HDMI only.
+
 ## 2.5.3 - 2026-12-30
 M-API v.30
 - Olimex RP2040-PICO-PC (PCp2): one of the HDMI pins (GP14) was switched to the sound input after the start of the video.

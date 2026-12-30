@@ -33,7 +33,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../tools/mez.cmake)
 
 configure_file(memmap.ld.in memmap.ld @ONLY)
 
-foreach (OUTPUT hdmi rgb tft)
+foreach (OUTPUT hdmi rgb softtv tft)
 
 set(TARGET ${OUTPUT}.drv)
 add_executable(${TARGET} hdmi.c ${CMAKE_CURRENT_SOURCE_DIR}/../../api/m-os-api-sdtfn.c)
@@ -68,6 +68,8 @@ endif ()
 
 if (OUTPUT STREQUAL "rgb")
     target_compile_definitions(${TARGET} PRIVATE RGB_OUTPUT)
+elseif (OUTPUT STREQUAL "softtv")
+    target_compile_definitions(${TARGET} PRIVATE SOFTTV_OUTPUT)
 elseif (OUTPUT STREQUAL "tft")
     target_compile_definitions(${TARGET} PRIVATE TFT_OUTPUT)
 endif ()

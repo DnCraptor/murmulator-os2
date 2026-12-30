@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #if !M_API_VERSION
-#define M_API_VERSION 30
+#define M_API_VERSION 31
 #endif
 
 #ifndef M_OS_API_SYS_TABLE_BASE
@@ -1046,6 +1046,7 @@ inline static size_t free_app_flash(void) {
 #define HDMI_DRV 1
 #define VGA_DRV 2
 #define RGB_DRV 3
+#define SOFTTV_DRV 4 // software composite, M-API v.31
 #define TFT_DRV 5
 
 // State of the console, it is shared by all of drivers. The functions of the built-in driver work with it only,

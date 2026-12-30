@@ -1,5 +1,5 @@
 # murmulator-os
-Murmulator OS v.2.5.3<br/>
+Murmulator OS v.2.6.0<br/>
 
 # Hardware needed
 Raspberry Pi Pico 2 (RP2350)<br/>
@@ -47,7 +47,7 @@ mode [#] - set video-mode, for now it is supported:<br/>
 <li>
  <ul>0 - 53x30, 1 - 80x30, 2 - 100x37, 3 - 128x48, 4 - 256x256x2-bit, 5 - 512x256x1-bit, 6 - 320x240x4-bit, 7 - 320x240x8-bit, 8 - 640x480x4-bit - for VGA</ul>
  <ul>0 - 53x30 and 1 - 80x30, 2 - 320x240x4-bit for HDMI</ul>
- <ul>0 - 53x30, 1 - 320x240x8-bit for TV (RGB) and TFT</ul>
+ <ul>0 - 53x30, 1 - 320x240x8-bit for TV (RGB), SOFTTV and TFT</ul>
  <ul>Only one mode is available without a driver from the SD-card (see "Video drivers"): 1 for VGA, 0 for HDMI, TV and TFT</ul>
 </li>
 less - show not more than one page of other command in pipe, like `ls | less`. Use Ctrl+C for exit.<br/>
@@ -95,16 +95,17 @@ COMSPEC - a path to command interpretator<br/>
 PATH - list of directories to lookup for applications (after BASE and CD)<br/>
 Directories in the config.sys are counted from the root of SD-card.<br/>
 GMODE - initial video mode, the same number as for `mode`, like `GMODE=2` - 100x37 for VGA. In case the current video output does not support it, the default mode is set<br/>
-DRIVER - video output: `VGA`, `HDMI`, `TFT` or `RGB`, or file of the video driver, like `DRIVER=/MOS2/my.drv`. The output is detected and `vga.drv`, `hdmi.drv`, `tft.drv` or `rgb.drv` from /MOS2 folder is used by default (see "Video drivers"). Both of lines may be specified<br/>
+DRIVER - video output: `VGA`, `HDMI`, `TFT`, `RGB` or `SOFTTV`, or file of the video driver, like `DRIVER=/MOS2/my.drv`. The output is detected and `vga.drv`, `hdmi.drv`, `tft.drv`, `rgb.drv` or `softtv.drv` from /MOS2 folder is used by default (see "Video drivers"). Both of lines may be specified<br/>
 TEMP - specify a folder with temporary files<br/>
 CD - defualt path for cd command<br/>
 <br/>
 # Video drivers
-The firmware contains simple drivers for VGA, HDMI, TV (RGB) and TFT (ST7789 or ILI9341, depends on the build) with one text mode for each of them. Since v.2.5.0 all of other modes are in the drivers on the SD-card: `vga.drv`, `hdmi.drv`, `rgb.drv` and `tft.drv` in /MOS2 folder. The file for the current output is loaded on start and replaces the built-in driver. If there is no such file or it is not able to start, the built-in driver stays.<br/>
+The firmware contains simple drivers for VGA, HDMI, TV (RGB), software composite TV and TFT (ST7789 or ILI9341, depends on the build) with one text mode for each of them. Since v.2.5.0 all of other modes are in the drivers on the SD-card: `vga.drv`, `hdmi.drv`, `rgb.drv`, `softtv.drv` and `tft.drv` in /MOS2 folder. The file for the current output is loaded on start and replaces the built-in driver. If there is no such file or it is not able to start, the built-in driver stays.<br/>
 DRIVER from the config.sys is ignored, when the output is selected by a key on start: the default driver for this output is used.<br/>
 Press [F8] and hold on the Murmulator reset or power-on, to start with the built-in driver, for example in case there is no picture with the loaded one.<br/>
-Press [1], [2], [3] or [4] and hold on the Murmulator reset or power-on, to select VGA, HDMI, TFT or RGB ([3] is RGB for a build without TFT).<br/>
-Waveshare RP2350-PiZero, Olimex RP2040-PICO-PC and Pimoroni Pico DV have the only output - HDMI, so the output is not detected there and VGA, RGB are not available.<br/>
+Press [1], [2], [3], [4] or [5] and hold on the Murmulator reset or power-on, to select VGA, HDMI, TFT, RGB or SOFTTV ([3] is RGB and [4] is SOFTTV for a build without TFT).<br/>
+Software composite TV (SOFTTV, based on `tv-software` of pico-launcher) is NTSC. The signal is on the pins of VGA/RGB, as in the TV-SOFT builds of the other firmwares for Murmulator. Text is black and white, since color makes thin letters unreadable; 320x240 graphics of `softtv.drv` is in color.<br/>
+Waveshare RP2350-PiZero, Olimex RP2040-PICO-PC and Pimoroni Pico DV have the only output - HDMI, so the output is not detected there and VGA, RGB, SOFTTV are not available.<br/>
 <br/>
 # Boot-loader mode
 If uf2 application was started from M-OS, and such application is not designed for M-OS, it is possible to return to M-OS only via reboot:<br/>

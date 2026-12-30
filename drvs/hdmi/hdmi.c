@@ -1,8 +1,12 @@
-// HDMI, RGB (RGB_OUTPUT) and TFT (TFT_OUTPUT) drivers with all of modes, the hardware part is in M-OS
+// HDMI, RGB (RGB_OUTPUT), software composite TV (SOFTTV_OUTPUT) and TFT (TFT_OUTPUT) drivers with all of modes, the hardware part is in M-OS
 #include "drv.h"
 
+#if defined(RGB_OUTPUT) || defined(SOFTTV_OUTPUT)
 #ifdef RGB_OUTPUT
 #define OUTPUT RGB_DRV
+#else
+#define OUTPUT SOFTTV_DRV
+#endif
 #define GRAPHICS_MODE 1 // 320x240, 8 bits
 #define BITNESS 8
 #define MODES_COUNT 2
@@ -78,7 +82,7 @@ static bool graphics_renderer(uint8_t* out, uint32_t line) {
     }
     for (; n > 0; --n) {
         const uint32_t c = *src++;
-#ifdef RGB_OUTPUT
+#if BACKGROUND == 200
         *p++ = c < 240 ? c : 0;
 #elif TFT_OUTPUT
         *p++ = c & 63; // RRGGBB

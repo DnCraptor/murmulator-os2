@@ -890,7 +890,8 @@ static void __in_hfa() video_stop(void) {
     switch (video_type) {
         case HDMI_DRV: hdmi_stop(); break;
         case VGA_DRV: vga_stop(); break;
-        case RGB_DRV: tv_stop(); break;
+        case RGB_DRV:
+        case SOFTTV_DRV: tv_stop(); break;
 #ifdef TFT
         case TFT_DRV: tft_stop(); break;
 #endif
@@ -901,7 +902,8 @@ static bool __in_hfa() video_start(void) {
     switch (video_type) {
         case HDMI_DRV: return hdmi_start();
         case VGA_DRV: vga_init(); break;
-        case RGB_DRV: return tv_start();
+        case RGB_DRV:
+        case SOFTTV_DRV: return tv_start(video_type == SOFTTV_DRV);
 #ifdef TFT
         case TFT_DRV: return tft_start();
 #endif
@@ -911,7 +913,7 @@ static bool __in_hfa() video_start(void) {
 
 static bool __in_hfa() is_output_supported(int type) {
 #ifdef HDMI_ONLY
-    if (type == VGA_DRV || type == RGB_DRV) return false;
+    if (type == VGA_DRV || type == RGB_DRV || type == SOFTTV_DRV) return false;
 #endif
 #ifndef TFT
     if (type == TFT_DRV) return false;
@@ -952,7 +954,8 @@ void graphics_reclock(void) {
     switch (video_type) {
         case HDMI_DRV: hdmi_reclock(); break;
         case VGA_DRV: vga_reclock(); break;
-        case RGB_DRV: tv_reclock(); break;
+        case RGB_DRV:
+        case SOFTTV_DRV: tv_reclock(); break;
 #ifdef TFT
         case TFT_DRV: tft_reclock(); break;
 #endif

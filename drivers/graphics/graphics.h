@@ -16,6 +16,7 @@ extern "C" {
 #define HDMI_DRV 1
 #define VGA_DRV 2
 #define RGB_DRV 3
+#define SOFTTV_DRV 4 // software composite
 #define TFT_DRV 5
 
 int graphics_get_default_mode(void);

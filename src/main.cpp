@@ -372,7 +372,7 @@ static void load_config_sys() {
             } else if (strcmp(t, "DRIVER") == 0) {
                 // name of the output or a file
                 static const struct { const char* name; int drv; } outputs[] = {
-                    { "VGA", VGA_DRV }, { "HDMI", HDMI_DRV }, { "RGB", RGB_DRV }, { "TFT", TFT_DRV }
+                    { "VGA", VGA_DRV }, { "HDMI", HDMI_DRV }, { "RGB", RGB_DRV }, { "SOFTTV", SOFTTV_DRV }, { "TFT", TFT_DRV }
                 };
                 int output = 0;
                 for (const auto& o: outputs) {
@@ -695,6 +695,7 @@ static void __in_hfa() load_video_driver(void) {
     const bool by_output = !name;
     if (by_output) {
         name = drv == HDMI_DRV ? "/mos2/hdmi.drv" : drv == RGB_DRV ? "/mos2/rgb.drv" :
+               drv == SOFTTV_DRV ? "/mos2/softtv.drv" :
                drv == TFT_DRV ? "/mos2/tft.drv" : "/mos2/vga.drv";
     }
     FILINFO* fno = (FILINFO*)pvPortMalloc(sizeof(FILINFO));
@@ -801,7 +802,8 @@ static bool __in_hfa() select_boot_video_driver(unsigned slot) {
 #ifdef TFT
         TFT_DRV,
 #endif
-        RGB_DRV
+        RGB_DRV,
+        SOFTTV_DRV
     };
     if (slot >= sizeof(outputs)) return false;
     override_drv = outputs[slot];
@@ -840,7 +842,7 @@ kbd_state_t* __in_hfa() process_input_on_boot() {
             skip_firmware = true;
             break;
         }
-        if (sc >= 0x02 && sc <= 0x05) { // top-row 1, 2, 3, 4
+        if (sc >= 0x02 && sc <= 0x06) { // top-row 1, 2, 3, 4, 5
             if (select_boot_video_driver((unsigned)(sc - 0x02))) {
                 break;
             }
