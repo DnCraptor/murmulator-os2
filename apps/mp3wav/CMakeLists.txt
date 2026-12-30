@@ -42,24 +42,6 @@ message(STATUS "")
 
 add_executable(${PROJECT_NAME}
     mp3wav.c
-    bitstream.c
-    buffers.c
-    dct32.c
-    dequant.c
-    dqchan.c
-    huffman.c
-    hufftabs.c
-    imdct.c
-    mp3dec.c
-    mp3tabs.c
-    music_file.c
-    polyphase.c
-    scalfact.c
-    stproc.c
-    subband.c
-    timing.c
-    trigtabs.c
-    wave.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../api/m-os-api-math.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../api/m-os-api-sdtfn.c
 )
@@ -68,6 +50,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/../../api
     ${CMAKE_CURRENT_SOURCE_DIR}/../../freertos_config
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../api/FreeRTOS
 )
 
 configure_file(memmap.ld.in memmap.ld @ONLY)
