@@ -273,6 +273,7 @@ static const char ctmp[] = "/tmp";
 static const char ccmd[] = "/mos2/cmd";
 
 static bool skip_firmware = false;
+static int gmode = -1; // GMODE= from config.sys, it is set after the start of the video; -1 - the default mode of the driver
 static FRESULT swap_res = FR_OK; // the video is not started yet, when config.sys is processed; it is shown by info()
 
 static void __always_inline check_firmware() {
@@ -367,8 +368,7 @@ static void load_config_sys() {
                 swap_res = init_vram(v);
                 b_swap = true;
             } else if (strcmp(t, "GMODE") == 0) { // TODO: FONT
-                int mode = atoi(v);
-                graphics_set_mode(mode);
+                if (*v >= '0' && *v <= '9') gmode = atoi(v);
             } else if (strcmp(t, "DRIVER") == 0) {
                 if (!boot_drv_override) {
                     if(strcmp(v, "HDMI") == 0) {
@@ -1060,6 +1060,15 @@ extern "C" void boot_substage(int sub) {
     boot_stage = BOOT_STAGE_SIGN | (cur & 0xFF) | ((sub & 0xFF) << 8);
 }
 
+// The same number is a different mode for VGA, HDMI and TFT, or there is no such mode
+static void __in_hfa() set_initial_mode(void) {
+    if (gmode >= 0) {
+        graphics_set_mode(gmode);
+        if (graphics_get_mode() == gmode && get_buffer()) return;
+    }
+    graphics_set_mode(graphics_get_default_mode());
+}
+
 static void __in_hfa() vPostInit(void *pv) {
 #if HID
     xTaskCreate(vHID, "HID", 256/*x4=1024*/, NULL, configMAX_PRIORITIES - 1, NULL);
@@ -1098,7 +1107,7 @@ static void __in_hfa() vPostInit(void *pv) {
     if (!video_started) {
         startup_vga();
     }
-    graphics_set_mode(graphics_get_default_mode());
+    set_initial_mode();
     // CPU= / VREG= from config.sys: switched with the video already running, then the drivers are
     // reclocked (video started directly at 504 MHz gave no picture on HDMI, reclocked one works)
     BOOT_STAGE(BS_CONFIG_CLOCK);

@@ -1,5 +1,5 @@
 # murmulator-os
-Murmulator OS v.2.3.8<br/>
+Murmulator OS v.2.3.9<br/>
 
 # Hardware needed
 Raspberry Pi Pico 2 (RP2350)<br/>
@@ -96,7 +96,7 @@ SWAP - swap settings: file, its size, size of the part in SRAM and size of the p
 COMSPEC - a path to command interpretator<br/>
 PATH - list of directories to lookup for applications (after BASE and CD)<br/>
 Directories in the config.sys are counted from the root of SD-card.<br/>
-GMODE - set initial graphics mode<br/>
+GMODE - initial video mode, the same number as for `mode`, like `GMODE=2` - 100x37 for VGA. In case the current video output does not support it, the default mode is set<br/>
 TEMP - specify a folder with temporary files<br/>
 CD - defualt path for cd command<br/>
 <br/>
