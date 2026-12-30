@@ -1,5 +1,5 @@
 # murmulator-os
-Murmulator OS v.2.4.0<br/>
+Murmulator OS v.2.5.0<br/>
 
 # Hardware needed
 Raspberry Pi Pico 2 (RP2350)<br/>
@@ -38,6 +38,8 @@ Extract MOS2 folder to your SD-Card to /MOS2 folder.
 # Applications
 Applications in /MOS2 folder have MEZ format since 2.4.0: it is a compact image, that is made from a relocatable .elf file. Previous versions of M-OS are not able to run them, so update the firmware first. Applications in .elf format (output of tcc and fkas too) are still supported.<br/>
 `python3 tools/elf2mez.py [app.elf] [app]` - convert an application (Cortex-M0+ or Cortex-M33), `python3 tools/elf2mez.py [app]` - show info about the converted one. Format is described in src/mez.h, `add_mez_output` function from tools/mez.cmake converts an application on build.<br/>
+<br/>
+Sources of the video drivers are in drvs/vga and drvs/hdmi (HDMI, RGB and TFT), the common part is drvs/drv.h. A driver is an application too: `main` calls `graphics_install_driver` (M-API v.30) and returns 0, then it stays in RAM. A driver for another hardware uses `NO_DRV` as a type of the output and manages the hardware itself. Drivers of M-OS for RP2040 are not suitable.<br/>
 
 # M-OS commands
 cls - clear screen<br/>
@@ -59,7 +61,8 @@ mode [#] - set video-mode, for now it is supported:<br/>
 <li>
  <ul>0 - 53x30, 1 - 80x30, 2 - 100x37, 3 - 128x48, 4 - 256x256x2-bit, 5 - 512x256x1-bit, 6 - 320x240x4-bit, 7 - 320x240x8-bit, 8 - 640x480x4-bit - for VGA</ul>
  <ul>0 - 53x30 and 1 - 80x30, 2 - 320x240x4-bit for HDMI</ul>
- <ul>0 - 53x30 for TV (RGB)</ul>
+ <ul>0 - 53x30, 1 - 320x240x8-bit for TV (RGB) and TFT</ul>
+ <ul>Only one mode is available without a driver from the SD-card (see "Video drivers"): 1 for VGA, 0 for HDMI, TV and TFT</ul>
 </li>
 less - show not more than one page of other command in pipe, like `ls | less`. Use Ctrl+C for exit.<br/>
 hex [file]/[@addr] - show file or RAM as hexidecimal dump. Use Ctrl+C to interrupt.<br/>
@@ -104,16 +107,24 @@ COMSPEC - a path to command interpretator<br/>
 PATH - list of directories to lookup for applications (after BASE and CD)<br/>
 Directories in the config.sys are counted from the root of SD-card.<br/>
 GMODE - initial video mode, the same number as for `mode`, like `GMODE=2` - 100x37 for VGA. In case the current video output does not support it, the default mode is set<br/>
+DRIVER - video output: `VGA`, `HDMI`, `TFT` or `RGB`, or file of the video driver, like `DRIVER=/MOS2/my.drv`. The output is detected and `vga.drv`, `hdmi.drv`, `tft.drv` or `rgb.drv` from /MOS2 folder is used by default (see "Video drivers"). Both of lines may be specified<br/>
 TEMP - specify a folder with temporary files<br/>
 CD - defualt path for cd command<br/>
+<br/>
+# Video drivers
+The firmware contains simple drivers for VGA, HDMI, TV (RGB) and TFT (ST7789 or ILI9341, depends on the build) with one text mode for each of them. Since v.2.5.0 all of other modes are in the drivers on the SD-card: `vga.drv`, `hdmi.drv`, `rgb.drv` and `tft.drv` in /MOS2 folder. The file for the current output is loaded on start and replaces the built-in driver. If there is no such file or it is not able to start, the built-in driver stays.<br/>
+DRIVER from the config.sys is ignored, when the output is selected by a key on start: the default driver for this output is used.<br/>
+Press [F8] and hold on the Murmulator reset or power-on, to start with the built-in driver, for example in case there is no picture with the loaded one.<br/>
+Press [1], [2], [3] or [4] and hold on the Murmulator reset or power-on, to select VGA, HDMI, TFT or RGB ([3] is RGB for a build without TFT).<br/>
+Only HDMI and TFT are supported on Waveshare RP2350-PiZero.<br/>
 <br/>
 # Boot-loader mode
 If uf2 application was started from M-OS, and such application is not designed for M-OS, it is possible to return to M-OS only via reboot:<br/>
 Press [F10] (DPAD [START]+[SELECT]) and hold on the Murmulator reset or power-on, in this case uf2 application will be repaired you will return to last saved on Flash.<br/>
 Press [F11] or [SPACE] (DPAD [SELECT]) and hold on the Murmulator reset or power-on, in this case uf2 application startup will be skip and you will return to the M-OS. And in case DPAD [B] button is also hold, it automounts SD-Cart as USB-drive.<br/>
 Press [F12] or [ENTER] (DPAD [START]) and hold on the Murmulator reset or power-on, in case you want to start USB-drive mode prior starting M-OS.<br/>
-Press [TAB] (DPAD [A]) and hold on the Murmulator reset or power-on, in case you want to replace default output by seconday driver.<br/>
-Press DPAD [B] and hold on the Murmulator reset or power-on, in case you want to switch default output to third output.<br/>
+Press [TAB] (DPAD [A]) and hold on the Murmulator reset or power-on, to use HDMI output.<br/>
+Press DPAD [B] and hold on the Murmulator reset or power-on, to use VGA output.<br/>
 Press [HOME] and hold on the Murmulator reset or power-on, in case you want  start USB-drive mode prior starting M-OS.<br/>
 Press [ESC] and hold on the Murmulator reset or power-on, to ignore .firmware and force boot to MOS.<br/>
 Press DPAD [SELECT] and hold on the Murmulator reset or power-on, in case you want to skip loading config.sys.<br/>

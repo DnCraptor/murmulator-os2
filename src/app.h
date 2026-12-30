@@ -24,6 +24,7 @@ bool run_new_app(cmd_ctx_t* ctx);
 void exec_sync(cmd_ctx_t* ctx);
 
 bool load_app(cmd_ctx_t* ctx);
+bool load_driver(const char* pathname);
 void exec(cmd_ctx_t* ctx);
 void cleanup_bootb_ctx(cmd_ctx_t* ctx);
 void flash_block(uint8_t* buffer, size_t flash_target_offset);

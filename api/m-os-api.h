@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #if !M_API_VERSION
-#define M_API_VERSION 28
+#define M_API_VERSION 30
 #endif
 
 #ifndef M_OS_API_SYS_TABLE_BASE
@@ -1039,6 +1039,61 @@ inline static void reboot_me( void ) {
 inline static size_t free_app_flash(void) {
     typedef size_t (*fn_ptr_t)(void);
     return ((fn_ptr_t)_sys_table_ptrs[255])();
+}
+
+// API v30: loadable video drivers, see drvs
+#define NO_DRV 0 // a driver manages hardware itself
+#define HDMI_DRV 1
+#define VGA_DRV 2
+#define RGB_DRV 3
+#define TFT_DRV 5
+
+// State of the console, it is shared by all of drivers. The functions of the built-in driver work with it only,
+// so a loadable driver may take them from the table of the built-in one: gd = *get_graphics_driver()
+typedef struct graphics_state {
+    int x, y; // cursor
+    uint8_t* font_table;
+    uint8_t* buffer;
+    uint32_t width, height; // of the buffer, in characters for text modes
+    int mode;
+    uint8_t bitness; // 16 - for text modes
+    uint8_t font_width;
+    uint8_t font_height;
+    uint8_t color;
+    uint8_t bgcolor;
+    uint8_t cursor_color;
+    bool lock_buffer; // the buffer belongs to an application
+} graphics_state_t;
+
+// type - video output (hardware is started by M-OS) or NO_DRV, reclock - for NO_DRV only: to be called after a change
+// of the CPU freq., may be 0. gd = 0 - return to the built-in driver. The previous driver is cleaned up.
+// false - such an output is not supported by the board, the current driver is not changed
+inline static bool graphics_install_driver(graphics_driver_t* gd, int type, vv_fn reclock) { // 409
+    typedef bool (*fn_ptr_t)(graphics_driver_t*, int, vv_fn);
+    return ((fn_ptr_t)_sys_table_ptrs[409])(gd, type, reclock);
+}
+inline static graphics_state_t* get_graphics_state(void) { // 410
+    typedef graphics_state_t* (*fn_ptr_t)(void);
+    return ((fn_ptr_t)_sys_table_ptrs[410])();
+}
+// Renderer of a line (0 - 239) for HDMI, RGB and TFT: 320 pixels, a pixel is an index in the palette.
+// 200 - 215 - colors of the text mode, 255 (HDMI, TFT) or 200 (RGB) - background, other values are allowed up to 239.
+// It is called from an interrupt (TFT - from a task, when the scheduler is suspended), so should be placed in RAM. false - there is nothing to show
+typedef bool (*video_renderer_fn)(uint8_t* out, uint32_t y);
+// 0 - the built-in renderer of 53x30 text mode
+inline static void set_video_renderer(video_renderer_fn fn) { // 411
+    typedef void (*fn_ptr_t)(video_renderer_fn);
+    ((fn_ptr_t)_sys_table_ptrs[411])(fn);
+}
+// SRAM for DMA and interrupts, 0 - there is no enough of it. It is not freed on the end of the process
+inline static void* video_malloc(uint32_t size) { // 412
+    typedef void* (*fn_ptr_t)(uint32_t);
+    return ((fn_ptr_t)_sys_table_ptrs[412])(size);
+}
+// As malloc, but it is not freed on the end of the process
+inline static void* kernel_malloc(size_t size) { // 413
+    typedef void* (*fn_ptr_t)(size_t);
+    return ((fn_ptr_t)_sys_table_ptrs[413])(size);
 }
 
 #define abs(x) (x > 0 ? x : -x)

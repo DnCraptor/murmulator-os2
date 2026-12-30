@@ -10,6 +10,7 @@
 #include "task.h"
 #include "sys_table.h"
 #include "graphics.h"
+#include "video.h"
 #include "ff.h"
 #include "hooks.h"
 #include "portable.h"
@@ -528,6 +529,12 @@ unsigned long __in_systable() __aligned(4096) sys_table_ptrs[] = {
     set_vreg_mv, // 406
     get_vreg_override_mv, // 407
     parse_vreg_mv, // 408
+    // API v30
+    graphics_install_driver, // 409
+    get_graphics_state, // 410
+    set_video_renderer, // 411
+    video_malloc, // 412
+    pvPortMalloc, // 413
     // TODO:
     0
 };

@@ -1039,6 +1039,34 @@ bool __in_hfa() load_app(cmd_ctx_t* ctx) {
     return !ctx->next || load_app(ctx->next);
 }
 
+// Video driver: an application, `main` of it installs the driver and returns 0, and it stays in RAM till reboot.
+// It is executed before start of COMSPEC, there is no context of the process
+bool __in_hfa() load_driver(const char* pathname) {
+    cmd_ctx_t* ctx = (cmd_ctx_t*)pvPortCalloc(1, sizeof(cmd_ctx_t));
+    if (!ctx) return false;
+    ctx->orig_cmd = copy_str(pathname);
+    if (load_app(ctx)) {
+        const bootb_ctx_t* const fns = ctx->pboot_ctx;
+        const int rav = fns->req_ver_fn ? fns->req_ver_fn() : MIN_API_VERSION;
+        if (rav > M_API_VERSION || rav < DRV_API_VERSION) {
+            goutf("'%s' uses M-API v.%d, provided: %d\n", pathname, rav, M_API_VERSION);
+        } else if ((uint32_t)fns->main_fn < SRAM_BASE) {
+            goutf("Not enough SRAM for '%s'\n", pathname); // the code is executed while flash is written
+        } else {
+            if (fns->_init_fn) fns->_init_fn();
+            const graphics_driver_t* prev = get_graphics_driver();
+            if (fns->main_fn(0, 0) == 0 && get_graphics_driver() != prev && graphics_set_mode(graphics_get_default_mode())) {
+                return true;
+            }
+            graphics_install_driver(0, 0, 0);
+            graphics_set_mode(graphics_get_default_mode());
+            goutf("'%s' is not started\n", pathname);
+        }
+    }
+    remove_ctx(ctx);
+    return false;
+}
+
 volatile bootb_sig_ptr_t bootb_sync_signal = NULL;
 #if DEBUG_HEAP_SIZE
 void vShowAlloc( void );

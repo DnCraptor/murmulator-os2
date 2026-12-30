@@ -36,9 +36,6 @@ extern "C" {
 #include "overclock.h"
 #include "app.h"
 #include "sound.h"
-#if TFT
-#include "st7789.h"
-#endif
 }
 
 #include "nespad.h"
@@ -238,19 +235,18 @@ static FATFS fs;
 extern "C" FATFS* get_mount_fs() { // only one FS is supported for now
     return &fs;
 }
-semaphore vga_start_semaphore;
 static uint8_t link6 = 0xFF;
 static int override_drv = -1;
-static bool boot_drv_override = false;
+static bool boot_drv_override = false; // by a key, DRIVER from config.sys is not used in this case
+static bool drv_builtin_only = false; // [F8]: do not load a driver from the SD card
 static int drv = DEFAULT_VIDEO_DRIVER;
 extern "C" volatile bool reboot_is_requested;
 
 void __time_critical_func(render_core)() {
     multicore_lockout_victim_init();
-    graphics_init(drv);
-    // graphics_driver_t* gd = get_graphics_driver();
-    // install_graphics_driver(gd);
-    sem_acquire_blocking(&vga_start_semaphore);
+    // the interrupt of the video output is processed there, handler and channels are managed by the drivers on core#0
+    irq_set_priority(DMA_IRQ_0, 0);
+    irq_set_enabled(DMA_IRQ_0, true);
     while(!reboot_is_requested) {
         pcm_call();
         tight_loop_contents();
@@ -274,7 +270,10 @@ static const char ccmd[] = "/mos2/cmd";
 
 static bool skip_firmware = false;
 static int gmode = -1; // GMODE= from config.sys, it is set after the start of the video; -1 - the default mode of the driver
-static FRESULT swap_res = FR_OK; // the video is not started yet, when config.sys is processed; it is shown by info()
+static FRESULT swap_res = FR_OK; // it is shown by info()
+static char* config_buff = 0; // content of config.sys, these values point to it, they are used after the start of the video:
+static const char* swap_cfg = 0;
+static const char* driver_file = 0;
 
 static void __always_inline check_firmware() {
     if (skip_firmware
@@ -342,12 +341,12 @@ static char* open_config(UINT* pbr) {
 
 static void load_config_sys() {
     cmd_ctx_t* ctx = set_default_vars();
-    bool b_swap = false;
+    swap_cfg = "/tmp/pagefile.sys";
     bool b_base = false;
     bool b_temp = false;
     const char* cd = MOS; // to be set at the end, all of directories in the config.sys are counted from the root
     UINT br;
-    char* buff = open_config(&br);
+    char* buff = config_buff = open_config(&br);
     if (buff) {
         const char* end = buff + br;
         for (char *t = buff, *next; t < end; t = next) { // KEY=value
@@ -365,22 +364,20 @@ static void load_config_sys() {
             } else if (strcmp(t, COMSPEC) == 0) {
                 set_ctx_var(ctx, COMSPEC, v);
             } else if (strcmp(t, SWAP) == 0) {
-                swap_res = init_vram(v);
-                b_swap = true;
+                swap_cfg = v;
             } else if (strcmp(t, "GMODE") == 0) { // TODO: FONT
                 if (*v >= '0' && *v <= '9') gmode = atoi(v);
             } else if (strcmp(t, "DRIVER") == 0) {
-                if (!boot_drv_override) {
-                    if(strcmp(v, "HDMI") == 0) {
-#ifdef HDMI
-                        override_drv = HDMI_DRV;
-#endif
-                    }
-                    else if(strcmp(v, "VGA") == 0) {
-                        override_drv = VGA_DRV;
-                    }
-                    // TODO:
+                // name of the output or a file
+                static const struct { const char* name; int drv; } outputs[] = {
+                    { "VGA", VGA_DRV }, { "HDMI", HDMI_DRV }, { "RGB", RGB_DRV }, { "TFT", TFT_DRV }
+                };
+                int output = 0;
+                for (const auto& o: outputs) {
+                    if (strcmp(v, o.name) == 0) output = o.drv;
                 }
+                if (!output) driver_file = v;
+                else if (!boot_drv_override) override_drv = output;
             } else if (strcmp(t, "CPU") == 0) {
                 int cpu = atoi(v);
                 if (cpu > 123 && cpu < 1000) {
@@ -429,10 +426,8 @@ static void load_config_sys() {
         }
     }
     set_ctx_var(ctx, CD, cd);
-    if (buff) vPortFree(buff);
     if (!b_temp) f_mkdir(ctmp);
     if (!b_base) f_mkdir(MOS);
-    if (!b_swap) swap_res = init_vram("/tmp/pagefile.sys");
     // CPU= / VREG= are applied by vPostInit after the video is started (see there)
 }
 
@@ -640,29 +635,6 @@ static int __in_hfa() testPins(uint32_t pin0, uint32_t pin1) {
     return res;
 }
 
-#if TFT
-static TaskHandle_t tft_refresh_task = NULL;
-static volatile bool flash_allowed = true;
-
-extern "C" void suspend_tft_refresh(void) {
-    if (tft_refresh_task) {
-        while (!flash_allowed) {
-            taskYIELD();
-        }
-        vTaskSuspend(tft_refresh_task);
-    }
-}
-
-static void __not_in_flash_func(tft_refresh)(void* pv) {
-    while(1) {
-        refresh_lcd();
-        flash_allowed = true;
-        vTaskDelay(20);
-        flash_allowed = false;
-    }
-}
-#endif
-
 // testPins leaves pull-ups/downs on the tested pins (gpio_deinit does not reset pulls), which
 // disturbs the HDMI differential pairs: return them to a clean hi-Z state before the driver starts
 static void __in_hfa() release_tested_pin(uint32_t pin) {
@@ -679,52 +651,60 @@ static void __in_hfa() startup_vga(void) {
     if (override_drv >= 0) {
         drv = override_drv;
     } else {
-        #if ZERO2
-            // Waveshare RP2350-PiZero has only a mini-HDMI output on GPIO32..39.
-            // Pin auto-detection may select VGA here, but the VGA driver cannot
-            // address GPIO32+ (no pio_set_gpio_base), so the screen stays black.
-            drv = HDMI_DRV;
-        #elif defined(HDMI_DRV)
         if (link6 == 0 || link6 == 0x1F) {
             drv = VGA_DRV;
-        }
-        #ifdef TFT_DRV
-        else {
+        } else {
+            drv = HDMI_DRV;
+        #ifdef TFT
             uint8_t link9 = testPins(VGA_BASE_PIN + 3, VGA_BASE_PIN + 4);
             release_tested_pin(VGA_BASE_PIN + 3);
             release_tested_pin(VGA_BASE_PIN + 4);
             bool pio9PD = !!(link9 & 0b010000);
             bool pio9PU = !!(link9 & 0b001000);
-            if (!pio9PD && !pio9PU) {
-                drv = TFT_DRV;
-            } else {
-                drv = HDMI_DRV;
-            }
-        }
-        #else
-        else {
-            drv = HDMI_DRV;
-        }
+            if (!pio9PD && !pio9PU) drv = TFT_DRV;
         #endif
-        #endif
+        }
     }
-#if TFT
-    if (drv == TFT_DRV) {
-        tft_graphics_set_buffer((uint8_t*)pvPortMalloc(320 * 240), 320, 240);
-    }
+#if ZERO2
+    // Waveshare RP2350-PiZero has only a mini-HDMI output on GPIO32..39. The other ones are not supported there,
+    // but the pin auto-detection may select them
+    if (override_drv != TFT_DRV) drv = HDMI_DRV;
 #endif
-    sem_init(&vga_start_semaphore, 0, 1);
+#ifndef TFT
+    if (drv == TFT_DRV) drv = DEFAULT_VIDEO_DRIVER;
+#endif
     BOOT_STAGE(BS_VIDEO_CORE1);
+    graphics_init(drv);
+    graphics_set_mode(graphics_get_default_mode());
     multicore_launch_core1(render_core);
-    sem_release(&vga_start_semaphore);
     vTaskDelay(300);
     BOOT_STAGE(BS_VIDEO_READY);
-#if TFT
-    if (drv == TFT_DRV) {
-        xTaskCreate(tft_refresh, "tft", 1024/*x4=4096*/, NULL, configMAX_PRIORITIES - 1, &tft_refresh_task);
+}
+
+static void __in_hfa() start_screen(void) {
+    show_logo(true);
+    graphics_set_con_pos(0, 1);
+}
+
+// The built-in driver has only one text mode, other modes are provided by the driver from the SD card.
+// The built-in one stays in case of any error
+static void __in_hfa() load_video_driver(void) {
+    if (drv_builtin_only) return;
+    const char* name = boot_drv_override ? 0 : driver_file;
+    const bool by_output = !name;
+    if (by_output) {
+        name = drv == HDMI_DRV ? "/mos2/hdmi.drv" : drv == RGB_DRV ? "/mos2/rgb.drv" :
+               drv == TFT_DRV ? "/mos2/tft.drv" : "/mos2/vga.drv";
     }
-#endif
-    clrScr(0);
+    FILINFO* fno = (FILINFO*)pvPortMalloc(sizeof(FILINFO));
+    const bool found = fno && f_stat(name, fno) == FR_OK;
+    vPortFree(fno);
+    if (found && load_driver(name)) {
+        start_screen();
+        return;
+    }
+    goutf("%s: the built-in video driver is used\n", found ? "Error" : name);
+    if (found || !by_output) vTaskDelay(3000); // the screen may be redrawn by COMSPEC
 }
 
 void __in_hfa() info(bool with_sd) {
@@ -813,58 +793,19 @@ void caseF12(void) {
     while(1);
 }
 
-void selectDRV1(void) {
-#ifdef HDMI
-    override_drv = HDMI_DRV;
-#else
-    override_drv = VGA_DRV;
-#endif
-}
-
-void selectDRV2(void) {
-    override_drv = VGA_DRV;
-}
-
-static bool select_boot_video_driver(unsigned slot) {
-    unsigned current = 0;
-
-#ifdef VGA
-    if (++current == slot) {
-        override_drv = VGA_DRV;
-        boot_drv_override = true;
-        return true;
-    }
-#endif
-#ifdef HDMI
-    if (++current == slot) {
-        override_drv = HDMI_DRV;
-        boot_drv_override = true;
-        return true;
-    }
-#endif
+static bool __in_hfa() select_boot_video_driver(unsigned slot) {
+    static const uint8_t outputs[] = {
+        VGA_DRV,
+        HDMI_DRV,
 #ifdef TFT
-    if (++current == slot) {
-        override_drv = TFT_DRV;
-        boot_drv_override = true;
-        return true;
-    }
+        TFT_DRV,
 #endif
-#ifdef TV
-    if (++current == slot) {
-        override_drv = RGB_DRV;
-        boot_drv_override = true;
-        return true;
-    }
-#endif
-#ifdef SOFTTV
-    if (++current == slot) {
-        override_drv = SOFTTV_DRV;
-        boot_drv_override = true;
-        return true;
-    }
-#endif
-
-    return false;
+        RGB_DRV
+    };
+    if (slot >= sizeof(outputs)) return false;
+    override_drv = outputs[slot];
+    boot_drv_override = true;
+    return true;
 }
 
 struct input_bits_t {
@@ -898,8 +839,8 @@ kbd_state_t* __in_hfa() process_input_on_boot() {
             skip_firmware = true;
             break;
         }
-        if (sc >= 0x02 && sc <= 0x04) { // top-row 1, 2, 3
-            if (select_boot_video_driver((unsigned)(sc - 0x01))) {
+        if (sc >= 0x02 && sc <= 0x05) { // top-row 1, 2, 3, 4
+            if (select_boot_video_driver((unsigned)(sc - 0x02))) {
                 break;
             }
         }
@@ -927,15 +868,17 @@ kbd_state_t* __in_hfa() process_input_on_boot() {
         }
         // DPAD A/TAB start with HDMI, if default is VGA, and vice versa
         if ((nespad_state & DPAD_A) || gamepad1_bits.a || (sc == 0x0F) /*TAB*/) {
-            selectDRV1();
+            select_boot_video_driver(1);
             break;
         }
         // DPAD B start with VGA, if default is TV
         if ((nespad_state & DPAD_B) || gamepad1_bits.b) {
-            selectDRV2();
+            select_boot_video_driver(0);
             break;
         }
-        if (sc != 0) {
+        if (sc == 0x42 /*F8*/) {
+            drv_builtin_only = true; // an output may be selected too
+        } else if (sc != 0) {
             break;
         }
         vTaskDelay(2);
@@ -1062,11 +1005,12 @@ extern "C" void boot_substage(int sub) {
 
 // The same number is a different mode for VGA, HDMI and TFT, or there is no such mode
 static void __in_hfa() set_initial_mode(void) {
-    if (gmode >= 0) {
-        graphics_set_mode(gmode);
-        if (graphics_get_mode() == gmode && get_buffer()) return;
+    if (gmode < 0 || gmode == graphics_get_mode()) return;
+    graphics_set_mode(gmode);
+    if (graphics_get_mode() != gmode || !get_buffer()) {
+        graphics_set_mode(graphics_get_default_mode());
     }
-    graphics_set_mode(graphics_get_default_mode());
+    start_screen();
 }
 
 static void __in_hfa() vPostInit(void *pv) {
@@ -1086,9 +1030,7 @@ static void __in_hfa() vPostInit(void *pv) {
     if (err) {
         startup_vga();
         video_started = true;
-        graphics_set_mode(graphics_get_default_mode());
-        graphics_set_con_pos(0, 1);
-        show_logo(true);
+        start_screen();
         info(false);
         report_prev_boot(false);
         graphics_set_con_color(12, 0);
@@ -1106,15 +1048,17 @@ static void __in_hfa() vPostInit(void *pv) {
     }
     if (!video_started) {
         startup_vga();
+        start_screen();
     }
+    load_video_driver();
     set_initial_mode();
+    if (swap_cfg) swap_res = init_vram(swap_cfg);
+    vPortFree(config_buff);
     // CPU= / VREG= from config.sys: switched with the video already running, then the drivers are
     // reclocked (video started directly at 504 MHz gave no picture on HDMI, reclocked one works)
     BOOT_STAGE(BS_CONFIG_CLOCK);
     overclocking();
 ///    exception_set_exclusive_handler(HARDFAULT_EXCEPTION, hardfault_handler);
-    show_logo(true);
-    graphics_set_con_pos(0, 1);
     BOOT_STAGE(BS_SOUND);
     init_sound();
     gpio_put(PICO_DEFAULT_LED_PIN, false);
