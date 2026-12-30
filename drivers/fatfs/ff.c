@@ -4476,7 +4476,7 @@ FRESULT f_getcwd (
 /* Seek File Read/Write Pointer                                          */
 /*-----------------------------------------------------------------------*/
 
-FRESULT __in_hfa() f_lseek (
+inline static FRESULT __always_inline(_f_lseek) (
 	FIL* fp,		/* Pointer to the file object */
 	FSIZE_t ofs		/* File pointer from top of file */
 )
@@ -4491,7 +4491,6 @@ FRESULT __in_hfa() f_lseek (
 	DWORD *tbl;
 	LBA_t dsc;
 #endif
-	vTaskSuspendAll();;
 	res = validate(&fp->obj, &fs);		/* Check validity of the file object */
 	if (res == FR_OK) res = (FRESULT)fp->err;
 #if FF_FS_EXFAT && !FF_FS_READONLY
@@ -4499,10 +4498,7 @@ FRESULT __in_hfa() f_lseek (
 		res = fill_last_frag(&fp->obj, fp->clust, 0xFFFFFFFF);	/* Fill last fragment on the FAT if needed */
 	}
 #endif
-	if (res != FR_OK) {
-		xTaskResumeAll();;
-		LEAVE_FF(fs, res);
-	}
+	if (res != FR_OK) LEAVE_FF(fs, res);
 
 #if FF_USE_FASTSEEK
 	if (fp->cltbl) {	/* Fast seek */
@@ -4632,8 +4628,18 @@ FRESULT __in_hfa() f_lseek (
 			fp->sect = nsect;
 		}
 	}
-	xTaskResumeAll();;
 	LEAVE_FF(fs, res);
+}
+
+FRESULT __in_hfa() f_lseek (
+	FIL* fp,		/* Pointer to the file object */
+	FSIZE_t ofs		/* File pointer from top of file */
+)
+{
+	vTaskSuspendAll();;
+	FRESULT res = _f_lseek(fp, ofs);
+	xTaskResumeAll();;
+	return res;
 }
 
 
