@@ -3,6 +3,7 @@
 #include "internal/__stdlib.h"
 #include "sys/fcntl.h"
 #include "sys/ioctl.h"
+#include "unistd.h"
 #include "sys_table.h"
 #include <string.h>
 #include <errno.h>

@@ -153,7 +153,7 @@ void __in_hfa() remove_ctx(cmd_ctx_t* src) {
     if (src->vars) {
         for (size_t i = 0; i < src->vars_num; ++i) {
             if (src->vars[i].key) {
-                vPortFree(src->vars[i].key);
+                vPortFree((void*)src->vars[i].key);
             }
             if (src->vars[i].value) {
                 vPortFree(src->vars[i].value);

@@ -34,7 +34,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <fts.h>
-#include <unistd.h>>
+#include <unistd.h>
+#include <stdlib.h>
 #include "sys_table.h"
 #include "cmd.h"
 
@@ -81,6 +82,9 @@ void *recallocarray(void *ptr,
 #undef PATH_MAX
 #define PATH_MAX FF_MAX_LFN
 
+#undef calloc
+#undef malloc
+#undef free
 #define calloc(x, y) pvPortCalloc(x, y)
 #define malloc(x) pvPortMalloc(x)
 #define free(x) vPortFree(x)
@@ -919,8 +923,8 @@ fts_sort(FTS *sp, FTSENT *head, int nitems)
 	if (nitems > sp->fts_nitems) {
 		struct _ftsent **a;
 
-		if ((a = reallocarray(sp->fts_array,
-		    nitems + 40, sizeof(FTSENT *))) == NULL) {
+		if ((a = recallocarray(sp->fts_array,
+		    sp->fts_nitems, nitems + 40, sizeof(FTSENT *))) == NULL) {
 			free(sp->fts_array);
 			sp->fts_array = NULL;
 			sp->fts_nitems = 0;

@@ -22,7 +22,7 @@ typedef struct array {
 
 inline static array_t* new_array_v(alloc_fn_ptr_t allocator, dealloc_fn_ptr_t deallocator, size_fn_ptr_t size_fn) {
     array_t* res = (array_t*)malloc(sizeof(array_t));
-    res->allocator = allocator ? allocator : (alloc_fn_ptr_t)malloc;
+    res->allocator = allocator; // NULL - empty items
     res->deallocator = deallocator ? deallocator : free;
     res->size_fn = size_fn;
     res->alloc = 10 * sizeof(void*);
@@ -83,7 +83,7 @@ inline static int array_resize(array_t* arr, size_t n) {
         }
     } else {
         for (size_t i = arr->size; i < n; ++i) {
-            arr->p[i] = arr->allocator();
+            arr->p[i] = arr->allocator ? arr->allocator() : NULL;
         }
     }
     arr->size = n;

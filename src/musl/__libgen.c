@@ -24,7 +24,6 @@ char* __libc() __basename(char *s)
 	return s+i;
 }
 
-weak_alias(__basename, __xpg_basename);
 
 #include "cmd.h"
 

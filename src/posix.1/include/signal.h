@@ -51,7 +51,7 @@ typedef void (*sighandler_t)(int);
 
 int __kill(pid_t pid, int sig);
 sighandler_t __signal(int sig, sighandler_t handler);
-#undef __raise;
+#undef __raise
 int __raise(int sig);
 int __sigprocmask(int how, const sigset_t *set, sigset_t *oldset);
 

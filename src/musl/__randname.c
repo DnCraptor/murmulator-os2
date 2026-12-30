@@ -1,5 +1,6 @@
 #include "internal/pthread_impl.h"
 #include <time.h>
+#include <string.h>
 #include <stdint.h>
 #include "internal/__stdio.h"
 #include "unistd.h"
@@ -8,6 +9,8 @@
 #include "sys_table.h"
 
 #include <pico/time.h>
+
+FILE* __fdopen(int fd, const char *mode);
 
 int __libc() __clock_gettime(clockid_t clk, struct timespec *ts32)
 {

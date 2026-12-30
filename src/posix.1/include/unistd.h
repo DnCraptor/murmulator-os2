@@ -35,6 +35,7 @@ extern "C" {
  *       the underlying file is closed only after all such descriptors have been closed.
  */
 int __close(int fildes);
+void _exit(int status) __attribute__((noreturn)); // libc
 inline static int close(int fildes) {
     return __close(fildes);
 }

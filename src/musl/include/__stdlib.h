@@ -16,6 +16,10 @@ void __free_ctx(void* ctx);
 
 char* __copy_str(const char* s);
 
+#undef malloc
+#undef calloc
+#undef free
+#undef realloc
 #define malloc(sz) __malloc(sz)
 #define calloc(sz0, sz1) __calloc(sz0, sz1)
 #define free(p) __free(p)

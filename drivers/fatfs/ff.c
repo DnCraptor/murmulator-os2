@@ -4018,7 +4018,7 @@ FRESULT __in_hfa() f_read (
 		// TODO:
 		return FR_INVALID_DRIVE;
 	}
-	if (fp <= 2) { // stdout/stderr
+	if ((uintptr_t)fp <= 2) { // stdout/stderr
 		// TODO:
 		return FR_INVALID_DRIVE;
 	}
@@ -7119,7 +7119,7 @@ uint32_t __in_hfa() f_getfree32(FATFS * fs) {
 	LBA_t sect;
 	UINT i;
 	FFOBJID obj;
-    FRESULT res;
+    FRESULT res = FR_OK;
     /* If free_clst is valid, return it without full FAT scan */
 	if (fs->free_clst <= fs->n_fatent - 2) {
 		return fs->free_clst;
@@ -7127,7 +7127,7 @@ uint32_t __in_hfa() f_getfree32(FATFS * fs) {
 	/* Scan FAT to obtain number of free clusters */
 	nfree = 0;
 	if (fs->fs_type == FS_FAT12) {	/* FAT12: Scan bit field FAT entries */
-		clst = 2; obj.fs = &fs;
+		clst = 2; obj.fs = fs;
 		do {
 			stat = get_fat(&obj, clst);
 			if (stat == 0xFFFFFFFF) { return 0; }

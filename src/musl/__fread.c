@@ -3,6 +3,7 @@
 #include "sys_table.h"
 #include <string.h>
 
+#undef MIN
 #define MIN(a,b) ((a)<(b) ? (a) : (b))
 
 size_t __libc() __fread(void *restrict destv, size_t size, size_t nmemb, FILE *restrict f)

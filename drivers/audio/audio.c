@@ -111,7 +111,7 @@ void i2s_init(i2s_config_t *i2s_config) {
 
     channel_config_set_transfer_data_size(&dma_config, DMA_SIZE_32);
 
-    uint32_t* addr_write_DMA=&(i2s_config->pio->txf[i2s_config->sm]);
+    volatile uint32_t* addr_write_DMA=&(i2s_config->pio->txf[i2s_config->sm]);
 #ifdef AUDIO_PWM_PIN
     gpio_set_function(PWM_PIN0, GPIO_FUNC_PWM);
     gpio_set_function(PWM_PIN1, GPIO_FUNC_PWM);
@@ -167,7 +167,7 @@ void i2s_dma_write(i2s_config_t *i2s_config,const int16_t *samples) {
         i2s_config->dma_buf[i] = (65536 / 2 + (samples[i])) >> (3 + i2s_config->volume);
     }
 #else
-    if (i2s_config->dma_buf == samples) {
+    if (i2s_config->dma_buf == (const void*)samples) {
         // TODO: volumes?
     } else if(i2s_config->volume == 0) {
         memcpy(i2s_config->dma_buf, samples, i2s_config->dma_trans_count * sizeof(int32_t));

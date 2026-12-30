@@ -57,7 +57,7 @@ set(FLASH_SIZE 16384)
 set(FIRMWARE_OFFSET 64)
 
 if(NOT MOS_VERSION)
-set(MOS_VERSION "2.5.0")
+set(MOS_VERSION "2.5.1")
 endif ()
 
 include(pico_sdk_import.cmake)
@@ -183,18 +183,6 @@ target_compile_options(${PROJECT_NAME} PUBLIC
         -fno-builtin-printf
 #        -Werror=implicit-function-declaration
 
-        -Wno-error=suggest-attribute=format
-        -Wno-error=cast-qual
-        -Wno-error=unused-parameter
-        -Wno-error=conversion
-        -Wno-error=format=
-        -Wno-error=sign-compare
-        -Wno-error=missing-field-initializers
-        -Wno-error=switch
-        -Wno-error=implicit-fallthrough=
-        -Wno-error=stringop-truncation
-        -Wno-error=restrict
-        -w
 )
 endif ()
 

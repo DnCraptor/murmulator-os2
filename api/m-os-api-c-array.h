@@ -4,6 +4,8 @@
 void* pvPortMalloc(size_t sz); // 32
 void vPortFree(void*); // 33
 
+#undef malloc
+#undef free
 #define malloc(sz) pvPortMalloc(sz)
 #define free(p) vPortFree(p)
 
@@ -22,7 +24,7 @@ typedef struct array {
 
 inline static array_t* new_array_v(alloc_fn_ptr_t allocator, dealloc_fn_ptr_t deallocator, size_fn_ptr_t size_fn) {
     array_t* res = (array_t*)malloc(sizeof(array_t));
-    res->allocator = allocator ? allocator : (alloc_fn_ptr_t)pvPortMalloc;
+    res->allocator = allocator; // NULL - empty items
     res->deallocator = deallocator ? deallocator : vPortFree;
     res->size_fn = size_fn;
     res->alloc = 10 * sizeof(void*);
@@ -58,7 +60,7 @@ inline static int array_reserve(array_t* arr, size_t sz_bytes) {
 }
 
 inline static size_t array_push_back(array_t* arr, void* data) {
-    register size_t min_sz_bytes = (arr->size + 1) * sizeof(void*);
+    size_t min_sz_bytes = (arr->size + 1) * sizeof(void*);
     if (min_sz_bytes > arr->alloc) {
         if (array_reserve(arr, min_sz_bytes) < 0) return 0;
     }
@@ -73,7 +75,7 @@ inline static void* array_get_at(array_t* arr, size_t n) { // by element number
 
 inline static int array_resize(array_t* arr, size_t n) {
     if (n == arr->size) return 0;
-    register size_t min_sz_bytes = n * sizeof(void*);
+    size_t min_sz_bytes = n * sizeof(void*);
     if (min_sz_bytes > arr->alloc) {
         if (array_reserve(arr, min_sz_bytes) < 0) return -1;
     }
@@ -83,7 +85,7 @@ inline static int array_resize(array_t* arr, size_t n) {
         }
     } else {
         for (size_t i = arr->size; i < n; ++i) {
-            arr->p[i] = arr->allocator();
+            arr->p[i] = arr->allocator ? arr->allocator() : NULL;
         }
     }
     arr->size = n;

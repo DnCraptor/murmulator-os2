@@ -708,7 +708,6 @@ struct cookie {
 	size_t n;
 };
 
-#define MIN(a, b) ((a) < (b) ? (a) : (b))
 
 inline static size_t sn_write(FILE *f, const unsigned char *s, size_t l)
 {

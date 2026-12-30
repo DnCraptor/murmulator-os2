@@ -17,6 +17,8 @@
 #include "sys_table.h"
 #include "cmd.h" // cmd_ctx_t* get_cmd_ctx(); char* copy_str(const char* s); // cmd.h
 #include "pipe.h"
+#include "keyboard.h"
+#include "graphics.h"
 
 mode_t __umask(mode_t mask) {
     cmd_ctx_t* ctx = get_cmd_ctx();
@@ -117,10 +119,10 @@ static posix_link_t* __in_hfa() posix_add_link(
     ++posix_links_cnt;
     lnk->type = type;
     lnk->hash = hash;
-    lnk->fname = allocated ? path : copy_str(path);
+    lnk->fname = allocated ? (char*)path : copy_str(path);
     if (type == 'H') {
         lnk->hlink.ohash = ohash;
-        lnk->hlink.ofname = allocated ? opath : copy_str(opath);
+        lnk->hlink.ofname = allocated ? (char*)opath : copy_str(opath);
     } else {
         lnk->desc.mode = type == 'S' ? (S_IFLNK | 0777) : ohash;
         lnk->desc.owner = 0; // no group/owner support for now
@@ -214,7 +216,7 @@ static uint32_t __in_hfa() posix_unlink(const char* path, uint32_t hash, posix_l
                 *rename_to = lookup_by_orig(hash, path);
                 if (*rename_to) {
                     (*rename_to)->type = 'O';
-                    replace_orig(hash, path, *rename_to);
+                    replace_orig(path, hash, *rename_to);
                 }
             }
             vPortFree(lnk->fname);
@@ -222,6 +224,7 @@ static uint32_t __in_hfa() posix_unlink(const char* path, uint32_t hash, posix_l
             if (posix_links_cnt - i > 1) {
                 memmove(lnk, lnk + 1, sizeof(posix_link_t) * (posix_links_cnt - i - 1));
             }
+            if (rename_to && *rename_to > lnk) --*rename_to; // it is moved too
             --posix_links_cnt;
             return omode; // flush is required
         }
@@ -1705,9 +1708,9 @@ int __in_hfa() __symlinkat(const char *existing, int fd, const char* _new) {
 long __in_hfa() __readlinkat(int fd, const char *restrict _path, char *restrict buf, size_t bufsize) {
     cmd_ctx_t* ctx = get_cmd_ctx();
     init_pfiles(ctx);
-	char* path = __realpathat(fd, _path, 0, AT_SYMLINK_FOLLOW);
+	char* path = __realpathat(fd, _path, 0, AT_SYMLINK_NOFOLLOW);
 	if (!path) { return -1; }
-    if (!is_symlink(get_hash(path), path)) {
+    if (!is_symlink(path, get_hash(path))) {
         vPortFree(path);
         errno = EINVAL;
         return -1;
@@ -1738,7 +1741,7 @@ long __in_hfa() __readlinkat_internal(const char *restrict path, char *restrict 
         errno = EINVAL;
         return -1;
     }
-    long res = strlen(buf + 1);
+    long res = strnlen(buf + 1, br - 1);
     memmove(buf, buf + 1, res);
     buf[res] = '\0';
     errno = 0;

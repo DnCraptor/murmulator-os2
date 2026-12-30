@@ -12,7 +12,7 @@ extern "C" {
 #define __in_hfa(group) __attribute__((section(".high_flash" group)))
 #define __libc(group) __attribute__((section(".high_flash" group)))
 
-extern unsigned long __in_systable() __aligned(4096) sys_table_ptrs[];
+extern __in_systable() __aligned(4096) void* sys_table_ptrs[];
 
 /*
 | Секция        | ORIGIN     |          END | Размер (КБ) | Атрибуты | Комментарий                     |

@@ -27,7 +27,7 @@ typedef struct list {
 
 static list_t* new_list_v(alloc_fn_ptr_t allocator, dealloc_fn_ptr_t deallocator, size_fn_ptr_t size_fn) {
     list_t* res = (list_t*)malloc(sizeof(list_t));
-    res->allocator = allocator ? allocator : (alloc_fn_ptr_t)malloc;
+    res->allocator = allocator; // NULL - empty nodes
     res->deallocator = deallocator ? deallocator : (dealloc_fn_ptr_t)free;
     res->size_fn = size_fn;
     res->first = NULL;
@@ -89,7 +89,7 @@ static node_t* list_inject_till(list_t* lst, size_t idx) {
     size_t n = 0;
     while (i) {
         if (!i->next) {
-            list_push_back(lst, lst->allocator());
+            list_push_back(lst, lst->allocator ? lst->allocator() : NULL);
         }
         if (n == idx) {
             return i;

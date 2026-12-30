@@ -15,6 +15,8 @@
 #include "../../api/m-os-api-c-hash.h"
 #include "overclock.h"
 
+pid_t __setsid(void); // posix.1
+
 extern const char TEMP[];
 const char _flash_me[] = ".flash_me";
 extern uint32_t butter_psram_size;

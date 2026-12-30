@@ -310,9 +310,9 @@ void __in_hfa() graphics_set_con_color(uint8_t color, uint8_t bgcolor) {
     }
 }
 
-void __in_hfa() gouta(char* buf) {
+void __in_hfa() gouta(const char* buf) {
     if(graphics_driver && graphics_driver->print) {
-        graphics_driver->print(buf);
+        graphics_driver->print((uint8_t*)buf);
     }
 }
 
@@ -348,7 +348,7 @@ static bool __in_hfa() common_set_font(uint8_t width, uint8_t height) {
     if (width == 6 && height == 8) {
         font_width = width;
         font_height = height;
-        font_table = font_6x8;
+        font_table = (uint8_t*)font_6x8;
         return true;
     }
     return false;
@@ -485,14 +485,14 @@ static void __in_hfa() common_print_char(uint8_t* graphics_buffer, uint32_t widt
             glyph_pixels = cb > cf ? ~glyph_pixels : glyph_pixels;
             *p = 0;
             *p   |= ((glyph_pixels    )  & 1) ? 0b00000011 : 0b00000001;
-            *p   |= ((glyph_pixels << 1) & 1) ? 0b00001100 : 0b00000100;
-            *p   |= ((glyph_pixels << 2) & 1) ? 0b00110000 : 0b00010000;
-            *p++ |= ((glyph_pixels << 3) & 1) ? 0b11000000 : 0b01000000; if (p >= pE) return;
+            *p   |= ((glyph_pixels >> 1) & 1) ? 0b00001100 : 0b00000100;
+            *p   |= ((glyph_pixels >> 2) & 1) ? 0b00110000 : 0b00010000;
+            *p++ |= ((glyph_pixels >> 3) & 1) ? 0b11000000 : 0b01000000; if (p >= pE) return;
             *p = 0;
-            *p   |= ((glyph_pixels << 4) & 1) ? 0b00000011 : 0b00000001;
-            *p   |= ((glyph_pixels << 5) & 1) ? 0b00001100 : 0b00000100;
-            *p   |= ((glyph_pixels << 6) & 1) ? 0b00110000 : 0b00010000;
-            *p   |= ((glyph_pixels << 7)    ) ? 0b11000000 : 0b01000000;
+            *p   |= ((glyph_pixels >> 4) & 1) ? 0b00000011 : 0b00000001;
+            *p   |= ((glyph_pixels >> 5) & 1) ? 0b00001100 : 0b00000100;
+            *p   |= ((glyph_pixels >> 6) & 1) ? 0b00110000 : 0b00010000;
+            *p   |= ((glyph_pixels >> 7)    ) ? 0b11000000 : 0b01000000;
         }
         return;
     }
@@ -872,7 +872,7 @@ const static graphics_driver_t builtin_driver = {
     common_con_x,
     common_con_y,
     common_set_con_color,
-    common_print,
+    (vpu8_fn)common_print,
     common_backspace,
     common_lock_buffer,
     common_get_mode,
@@ -1001,7 +1001,7 @@ void __in_hfa() draw_box(color_schema_t* pcs, int left, int top, int width, int 
     }
 }
 
-void __in_hfa() draw_panel(color_schema_t* pcs, int left, int top, int width, int height, char* title, char* bottom) {
+void __in_hfa() draw_panel(color_schema_t* pcs, int left, int top, int width, int height, const char* title, const char* bottom) {
     char line[width + 2];
     // top line
     for(int i = 1; i < width - 1; ++i) {

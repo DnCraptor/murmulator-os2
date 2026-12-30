@@ -1,5 +1,5 @@
 # murmulator-os
-Murmulator OS v.2.5.0<br/>
+Murmulator OS v.2.5.1<br/>
 
 # Hardware needed
 Raspberry Pi Pico 2 (RP2350)<br/>
@@ -67,6 +67,7 @@ mode [#] - set video-mode, for now it is supported:<br/>
 less - show not more than one page of other command in pipe, like `ls | less`. Use Ctrl+C for exit.<br/>
 hex [file]/[@addr] - show file or RAM as hexidecimal dump. Use Ctrl+C to interrupt.<br/>
 tail [-n #] [file] - show specified (or 10) last lines from the file. Use Ctrl+C to interrupt.<br/>
+os_update [file] - update M-OS from the *-murmulator-os-*.uf2 file, the firmware installed by M-OS stays in place. The first update to v.2.5.1 is by [BOOTSEL], as before<br/>
 usb [on/off] - start a process to mount murmulator CD-card as USB-drive (NESPAD [B] button in mc)<br/>
 mc - Murmulator Commander, use [CTRL]+[O] to show console, and [CTRL]+[Enter] for fast type current file path<br/>
 mcview [file] - Murmulator Commander Viewer<br/>

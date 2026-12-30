@@ -32,7 +32,7 @@ void draw_window(const char* title, uint32_t x, uint32_t y, uint32_t width, uint
 void goutf(const char *__restrict str, ...) _ATTRIBUTE ((__format__ (__printf__, 1, 2)));
 void fgoutf(FIL *f, const char *__restrict str, ...) _ATTRIBUTE ((__format__ (__printf__, 2, 3)));
 void __putc(char);
-void gouta(char* buf);
+void gouta(const char* buf);
 void gbackspace();
 void graphics_set_con_pos(int x, int y);
 void graphics_set_con_color(uint8_t color, uint8_t bgcolor);
@@ -177,7 +177,7 @@ typedef struct lines {
 
 void draw_label(color_schema_t* pcs, int left, int top, int width, char* txt, bool selected, bool highlighted);
 void draw_box(color_schema_t* pcs, int left, int top, int width, int height, const char* title, const lines_t* plines);
-void draw_panel(color_schema_t* pcs, int left, int top, int width, int height, char* title, char* bottom);
+void draw_panel(color_schema_t* pcs, int left, int top, int width, int height, const char* title, const char* bottom);
 void draw_button(color_schema_t* pcs, int left, int top, int width, const char* txt, bool selected);
 
 #ifdef __cplusplus

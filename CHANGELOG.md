@@ -1,0 +1,23 @@
+# Changelog
+
+## 2.5.1 - 2026-12-30
+M-API v.30
+- `os_update` [file]: M-OS is updated from an .uf2 file, the installed firmware stays in place. `mc` was starting this utility, but it did not exist for RP2350. The whole file is read and checked before the flash is changed, then it is written by a code located in RAM.
+- Text in the graphics mode 4 (256x256) with the font 8x16: only the first and the last pixels of a line were correct.
+- SD-card with FAT12: a wrong pointer was used to count the free space.
+- Removing of a file with several hard links: the rest of the links were not moved to the new original, a wrong record of /.extfs was changed.
+- `readlink()` did not work: a link was never recognized.
+- `O_*` and `F_*` constants have the only definition, libc in the kernel had its own set of them.
+- All of the compiler warnings in the kernel are fixed, `-w` is removed.
+
+## 2.5.0 - 2026-12-30
+M-API v.30
+- Loadable video drivers `vga.drv`, `hdmi.drv`, `rgb.drv` and `tft.drv` in /MOS2 folder. The firmware has simple built-in drivers with one text mode for each of the outputs, [F8] on start keeps the built-in one.
+- The heap is 460 KB.
+
+## 2.4.0 - 2026-12-30
+- MEZ: compact format of applications. All of applications are converted to it, so the firmware and /MOS2 folder have to be updated together.
+
+## 2.3.4 - 2.3.14 - 2026-12-30
+- Fixes of pipes, loader of applications, paths, memory of processes, swap, PSRAM, `GMODE=` and the sample rate of the sound.
+- `mp3wav`, `wav`, `basic`, `cp`, `psram`, `sram`, `swap` and `mem` are reworked, `fkas` is adapted.

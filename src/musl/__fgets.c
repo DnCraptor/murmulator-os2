@@ -2,6 +2,7 @@
 #include "internal/__stdio.h"
 #include "sys_table.h"
 
+#undef MIN
 #define MIN(a,b) ((a)<(b) ? (a) : (b))
 
 char* __libc() __fgets(char *restrict s, int n, FILE *restrict f)

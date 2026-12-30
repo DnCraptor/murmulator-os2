@@ -366,7 +366,7 @@ static cmd_ctx_t* prep_ctx(
     }
 
     /* --- set orig_cmd --- */
-    child->orig_cmd = path;
+    child->orig_cmd = (char*)path; // it is released by remove_ctx()
 
     /* --- copy IO descriptors (do NOT steal parent’s descriptors!) --- */
     if (parent) {
@@ -691,7 +691,7 @@ set_cp866_handler(0);
         if (ovars) {
             for (size_t i = 0; i < ovars_num; ++i) {
                 if (ovars[i].key)
-                    vPortFree(ovars[i].key);
+                    vPortFree((void*)ovars[i].key);
                 if (ovars[i].value)
                     vPortFree(ovars[i].value);
             }
@@ -776,7 +776,7 @@ int __posix_spawnp(
     const char *p = __getenv("PATH");
     if (!p) p = "/bin:/usr/bin"; // POSIX fallback
     while (p && *p) {
-        char* end = p;
+        const char* end = p;
         while (*end != 0 && *end != ':') end++; // lookup for the end of string
         size_t len = end - p;
         char* res = concat2(p, len, path);

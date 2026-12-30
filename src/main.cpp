@@ -64,29 +64,31 @@ int flash_mhz = FLASH_FREQ_MHZ;
 int psram_mhz = PSRAM_FREQ_MHZ;
 uint new_flash_timings = 0;
 uint new_psram_timings = 0;
-extern "C" uint default_stack = 1024; // in 32-bit words
+extern "C" { extern uint default_stack; }
+uint default_stack = 1024; // in 32-bit words
 
 #include <hardware/structs/qmi.h>
 #include <hardware/structs/xip.h>
 extern "C" uint32_t butter_psram_size;
-extern "C" uint32_t BUTTER_PSRAM_GPIO = 0;
-extern "C" bool rp2350a = true;
+extern "C" { extern uint32_t BUTTER_PSRAM_GPIO; extern bool rp2350a; }
+uint32_t BUTTER_PSRAM_GPIO = 0;
+bool rp2350a = true;
 #define MB16 (16ul << 20)
 #define MB8 (8ul << 20)
 #define MB4 (4ul << 20)
 #define MB1 (1ul << 20)
 volatile uint8_t* PSRAM_DATA = (uint8_t*)0x11000000;
 inline static uint32_t __not_in_flash_func(_butter_psram_size)() {
-    for(register int i = MB8; i < MB16; ++i)
+    for(int i = MB8; i < MB16; ++i)
         PSRAM_DATA[i] = 16;
-    for(register int i = MB4; i < MB8; ++i)
+    for(int i = MB4; i < MB8; ++i)
         PSRAM_DATA[i] = 8;
-    for(register int i = MB1; i < MB4; ++i)
+    for(int i = MB1; i < MB4; ++i)
         PSRAM_DATA[i] = 4;
-    for(register int i = 0; i < MB1; ++i)
+    for(int i = 0; i < MB1; ++i)
         PSRAM_DATA[i] = 1;
-    register uint32_t res = PSRAM_DATA[MB16 - 1];
-    for (register int i = MB16 - MB1; i < MB16; ++i) {
+    uint32_t res = PSRAM_DATA[MB16 - 1];
+    for (int i = MB16 - MB1; i < MB16; ++i) {
         if (res != PSRAM_DATA[i])
             return 0;
     }
@@ -309,7 +311,7 @@ static cmd_ctx_t* set_default_vars() {
 static char* open_config(UINT* pbr) {
     FILINFO* pfileinfo = (FILINFO*)pvPortMalloc(sizeof(FILINFO));
     size_t file_size = 0;
-    char * cfn = "/config.sys";
+    const char* cfn = "/config.sys";
     if (f_stat(cfn, pfileinfo) != FR_OK || (pfileinfo->fattrib & AM_DIR)) {
         cfn = "/mos2/config.sys";
         if (f_stat(cfn, pfileinfo) != FR_OK || (pfileinfo->fattrib & AM_DIR)) {
@@ -887,7 +889,7 @@ kbd_state_t* __in_hfa() process_input_on_boot() {
     return ks;
 }
 
-char* mount_os() {
+const char* mount_os() {
     if (FR_OK != f_mount(&fs, SD, 1)) {
         return "SD Card not inserted or SD Card error!\nInsert the card to continue...\n";
     }
@@ -1026,7 +1028,7 @@ static void __in_hfa() vPostInit(void *pv) {
     keyboard_send(0xFF);
     bool video_started = false;
     BOOT_STAGE(BS_MOUNT);
-    char* err = mount_os();
+    const char* err = mount_os();
     if (err) {
         startup_vga();
         video_started = true;

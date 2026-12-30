@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <sys/types.h>
 #include "ff.h"
 
 typedef struct kbd_state {
@@ -24,6 +25,7 @@ bool handleScancode(const uint32_t ps2scancode);
 char __getch(void);
 int __getc(FIL*);
 char getch_now(void);
+void kbd_set_stdin_owner(pid_t pid);
 
 typedef bool (*scancode_handler_t)(const uint32_t);
 scancode_handler_t get_scancode_handler();

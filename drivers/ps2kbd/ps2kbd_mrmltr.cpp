@@ -205,7 +205,7 @@ inline static uint8_t hidKeyToMod(uint8_t hidKeyCode) {
   return m;
 }
 
-void __in_lfa() Ps2Kbd_Mrmltr::handleHidKeyPress(uint8_t hidKeyCode) {
+void Ps2Kbd_Mrmltr::handleHidKeyPress(uint8_t hidKeyCode) {
   hid_keyboard_report_t prev = _report;
   
   // Check the key is not alreay pressed
@@ -229,7 +229,7 @@ void __in_lfa() Ps2Kbd_Mrmltr::handleHidKeyPress(uint8_t hidKeyCode) {
   DBG_PRINTF("PS/2 keyboard HID overflow\n");
 }
 
-void __in_lfa() Ps2Kbd_Mrmltr::handleHidKeyRelease(uint8_t hidKeyCode) {
+void Ps2Kbd_Mrmltr::handleHidKeyRelease(uint8_t hidKeyCode) {
   hid_keyboard_report_t prev = _report;
   
   _report.modifier &= ~hidKeyToMod(hidKeyCode);
@@ -243,12 +243,12 @@ void __in_lfa() Ps2Kbd_Mrmltr::handleHidKeyRelease(uint8_t hidKeyCode) {
   }
 }
 
-uint8_t __in_lfa() Ps2Kbd_Mrmltr::hidCodePage0(uint8_t ps2code) {
+uint8_t Ps2Kbd_Mrmltr::hidCodePage0(uint8_t ps2code) {
   return ps2code < sizeof(ps2kbd_page_0) ? ps2kbd_page_0[ps2code] : HID_KEY_NONE;
 }
 
 // PS/2 set 2 after 0xe0 to HID key conversion
-uint8_t __in_lfa() Ps2Kbd_Mrmltr::hidCodePage1(uint8_t ps2code) {
+uint8_t Ps2Kbd_Mrmltr::hidCodePage1(uint8_t ps2code) {
   switch(ps2code) {
 // TODO these belong to a different HID usage page
 //  case 0x37: return HID_KEY_POWER;
@@ -279,7 +279,7 @@ uint8_t __in_lfa() Ps2Kbd_Mrmltr::hidCodePage1(uint8_t ps2code) {
 
 #include "ff.h"
 
-void __in_lfa() Ps2Kbd_Mrmltr::handleActions() {
+void Ps2Kbd_Mrmltr::handleActions() {
   /*
   FIL f;
   f_open(&f, "1.log", FA_OPEN_APPEND | FA_WRITE);
@@ -346,7 +346,7 @@ void __in_lfa() Ps2Kbd_Mrmltr::handleActions() {
 
 void handleDown(uint32_t sc);
 
-void __in_lfa() Ps2Kbd_Mrmltr::tick() {
+void Ps2Kbd_Mrmltr::tick() {
   handleDown(0); // handle autorepeat
   if (pio_sm_is_rx_fifo_full(_pio, _sm)) {
     DBG_PRINTF("PS/2 keyboard PIO overflow\n");
