@@ -69,7 +69,10 @@
       ]
     }
   },
-  "screenshots": [],
+  "screenshots": [
+    "screens/mc.png",
+    "screens/console.png"
+  ],
   "entries": [
     {
       "id": "murmulator-os2",
