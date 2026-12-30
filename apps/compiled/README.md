@@ -1,94 +1,142 @@
-MOS2 НА OLIMEX RP2040-PICO-PC + PICO 2 (СБОРКА PCp2) - ПАМЯТКА
-==============================================================
+# murmulator-os
+Murmulator OS v.2.5.2<br/>
 
-Murmulator OS 2.3.3, сборка <BOARD>-murmulator-os-VGA-HDMI-HID-2.3.3-252MHz-1.
-Файл в кодировке CP866: его можно читать прямо в MOS2 командами
-  type /mos2/README.md | less
-  mcview /mos2/README.md
-Полное описание команд от автора (англ.) - UPSTREAM-README.md. Оно написано
-для плат Murmulator, часть сведений к этой плате не относится. Отличия -
-ниже.
+# Hardware needed
+Raspberry Pi Pico 2 (RP2350)<br/>
+Sources are "in-progress" state and testing now only on Murmulator devboard with VGA/HDMI output.<br/>
+Simplest Murmulator schema is availabele there: https://github.com/AlexEkb4ever/MURMULATOR_classical_scheme<br/>
+
+# Builds
+Changes: https://github.com/DnCraptor/murmulator-os2/blob/main/CHANGELOG.md<br/>
+<br/>
+Copy the .uf2 file for your board to the Raspberry Pi Pico 2 started in the BOOTSEL mode, and extract MOS2 folder from `mos2.zip` of the same release to the root of the SD-card.<br/>
+
+| Prefix of the file | Board | Outputs | Sound |
+|---|---|---|---|
+| `m1p2-` | Murmulator 1.x with Pico 2 | VGA, HDMI, RGB and TFT | PWM |
+| `m2p2-` | Murmulator 2.0 with RP2350 | VGA, HDMI, RGB and TFT | PWM |
+| `z0p2-` | Waveshare RP2350-PiZero | HDMI | I2S (PCM5102A) |
+| `PCp2-` | Olimex RP2040-PICO-PC with Pico 2 | HDMI | PWM |
+| `DVp2-` | Pimoroni Pico DV Demo Base with Pico 2 | HDMI | I2S, DAC of the board |
+
+Name of the file: `<board>-murmulator-os-<outputs>[-<TFT>][-HID]-<version>-<CPU freq.>-<build>.uf2`<br/>
+`ST7789` or `ILI9341` - the controller of the TFT display. Without a TFT display any of them is suitable.<br/>
+`HID` - for USB keyboard, mouse and gamepad, USB-drive mode is not available. Without `HID` - PS/2 keyboard, the USB port is used for USB-drive mode.<br/>
+VGA or HDMI is detected on start, another output is selected by a key (see "Video drivers").<br/>
+<br/>
+# This Archive
+Extract MOS2 folder to your SD-Card to /MOS2 folder.
+
+# M-OS commands
+cls - clear screen<br/>
+dir / ls [dir] - show directory content. Use Ctrl+C to interrupt.<br/>
+rm / del / era [file] - remove file (or empty directory)<br/>
+cd [dir] - change current directory, `cd ..` - to the parent one<br/>
+cp [file1] [file2] - copy file1 as file2<br/>
+mkdir [dir] - create directory<br/>
+cat / type [file] - type file. Use Ctrl+C to interrupt.<br/>
+rmdir [dir] - remove directory (recurive)<br/>
+elfinfo [file] - provide .elf file info<br/>
+psram - info, speed and errors of Murm-PSRAM (its content is lost) and of Butter-PSRAM (7/8 of the largest free block of the heap is tested). Use Ctrl+C to interrupt.<br/>
+swap - settings, speed and errors of swap, its content is overwritten. Use Ctrl+C to interrupt.<br/>
+sram - reference speed of SRAM (and of Butter-PSRAM, if any), to compare with `psram` and `swap`. Use Ctrl+C to interrupt.<br/>
+cpu - show current CPU freq. and core voltage, `cpu NNN [V]` - change freq. to NNN MHz (and the core voltage, e.g. 1.60), `cpu -v V` - change the core voltage only (V: 1.60, 1600 or auto). Video keeps its dividers until restart, so prefer CPU= / VREG= in config.sys<br/>
+mem - show current memory state<br/>
+set - show or set environment variables<br/>
+mode [#] - set video-mode, for now it is supported:<br/>
+<li>
+ <ul>0 - 53x30, 1 - 80x30, 2 - 100x37, 3 - 128x48, 4 - 256x256x2-bit, 5 - 512x256x1-bit, 6 - 320x240x4-bit, 7 - 320x240x8-bit, 8 - 640x480x4-bit - for VGA</ul>
+ <ul>0 - 53x30 and 1 - 80x30, 2 - 320x240x4-bit for HDMI</ul>
+ <ul>0 - 53x30, 1 - 320x240x8-bit for TV (RGB) and TFT</ul>
+ <ul>Only one mode is available without a driver from the SD-card (see "Video drivers"): 1 for VGA, 0 for HDMI, TV and TFT</ul>
+</li>
+less - show not more than one page of other command in pipe, like `ls | less`. Use Ctrl+C for exit.<br/>
+hex [file]/[@addr] - show file or RAM as hexidecimal dump. Use Ctrl+C to interrupt.<br/>
+tail [-n #] [file] - show specified (or 10) last lines from the file. Use Ctrl+C to interrupt.<br/>
+os_update [file] - update M-OS from the *-murmulator-os-*.uf2 file, the firmware installed by M-OS stays in place. The first update to v.2.5.1 is by [BOOTSEL], as before<br/>
+usb [on/off] - start a process to mount murmulator CD-card as USB-drive (NESPAD [B] button in mc)<br/>
+mc - Murmulator Commander, use [CTRL]+[O] to show console, and [CTRL]+[Enter] for fast type current file path<br/>
+mcview [file] - Murmulator Commander Viewer<br/>
+mcedit [file] - Murmulator Commander Editor<br/>
+mv [from_file_name] [to_file_name] - move/rename the file<br/>
+gmode [#] - simple graphics mode test<br/>
+font [width] [height] - show/set font size for graphics modes, like `font 6 8`<br/>
+blimp [n1] [n2] - simple sound test. [n1] number of cycles, [n2] OS ticks between high and low levels (1/freq.)<br/>
+wav [file] - .wav files player: PCM, 1 or 2 channels, 8, 16, 24 or 32 bits, up to 96 kHz. Use Esc or Ctrl+C to interrupt.<br/>
+mp3wav [file.mp3] - MP3 player (MPEG 1/2/2.5 Layer 3, use [Esc] or Ctrl+C to stop it), it is based on Helix decoder.<br/>
+mp3wav [file.mp3] [file.wav] - convert the file to 16-bit PCM .wav.<br/>
+basic [file] - tiny basic interperator implementation (by Stefan Lenz, see https://github.com/slviajero/tinybasic for more info). Use Ctrl+C to stop the program, once more - to leave the interpreter. Examples: https://github.com/DnCraptor/murmulator-os2/tree/main/apps/basic/examples.<br/>
+ps - list of "processes" (FreeRTOS tasks).<br/>
+kill [n] - send SIGKILL to a "process" (FreeRTOS task), [n] - task number returned by the `ps` utility.<br/>
+dhrystone [n] [kHz] - small performance test (see: https://github.com/DnCraptor/arm_benchmarks)<br/>
+whetstone [n] - MIPS (whetstone) double precision performance test (see: https://github.com/DnCraptor/arm_benchmarks)<br/>
+linpack [n] - Kflops single precision performance test (see: https://github.com/DnCraptor/arm_benchmarks)<br/>
+altair [file] - Altair 8800 emulator with CP/M, like `altair games.dsk`<br/>
+tcc - C-compiler (TinyCC)<br/>
+fkas [-o output] [input.s] - Thumb-1 assembler for the output of GCC 2.95, makes an object file or an application, see https://github.com/DnCraptor/murmulator-os2/tree/main/apps/fkas<br/>
+<br/>
+[cmd] &gt; [file] - output redirection to file<br/>
+[ENTER] - start command / flash and run .uf2 file in "demo" format (NESPAD [A] button in mc)<br/>
+[TAB] - autocomplete, the common part of names is added if there are several ones<br/>
+[UP] / [DOWN] - previous / next command from the history<br/>
+[BACKSPACE] - remove last character<br/>
+[CTRL]+[SHIFT] - rus/lat<br/>
+[CTRL]+[ALT]+[DEL] - reset (NESPAD [SELECT]+[B])<br/>
+[CTRL]+[TAB]+[+] - increase CPU freq.</br>
+[CTRL]+[TAB]+[-] - decrease CPU freq.</br>
+[ALT]+[0-9]+[0-9]+[0-9] - manual enter some character by its decimal code (CP-866 codepage)<br/>
+[ALT]+[Enter] - try to use flasg instead of RAM to launch application (from `mc`)<br/>
+<br/>
+# M-OS system variables
+CD - current directory, file names are counted from it, if they are not started by `/`<br/>
+BASE - base directory with commands implementations<br/>
+SWAP - swap settings: file, its size, size of the part in SRAM and size of the page. `SWAP=/tmp/pagefile.sys 1M 64K 4K` is the default, the sizes can be omitted. The page is 512, 1K, 2K, 4K, 8K, 16K or 32K, the other sizes are multiples of it, there are up to 32767 pages. `SWAP=NO` - without swap. A reason, why swap is off, is shown at the start. The file cannot be changed or removed while swap is on. After an error of the SD-card swap is switched off till reboot<br/>
+COMSPEC - a path to command interpretator<br/>
+PATH - list of directories to lookup for applications (after BASE and CD)<br/>
+Directories in the config.sys are counted from the root of SD-card.<br/>
+GMODE - initial video mode, the same number as for `mode`, like `GMODE=2` - 100x37 for VGA. In case the current video output does not support it, the default mode is set<br/>
+DRIVER - video output: `VGA`, `HDMI`, `TFT` or `RGB`, or file of the video driver, like `DRIVER=/MOS2/my.drv`. The output is detected and `vga.drv`, `hdmi.drv`, `tft.drv` or `rgb.drv` from /MOS2 folder is used by default (see "Video drivers"). Both of lines may be specified<br/>
+TEMP - specify a folder with temporary files<br/>
+CD - defualt path for cd command<br/>
+<br/>
+# Video drivers
+The firmware contains simple drivers for VGA, HDMI, TV (RGB) and TFT (ST7789 or ILI9341, depends on the build) with one text mode for each of them. Since v.2.5.0 all of other modes are in the drivers on the SD-card: `vga.drv`, `hdmi.drv`, `rgb.drv` and `tft.drv` in /MOS2 folder. The file for the current output is loaded on start and replaces the built-in driver. If there is no such file or it is not able to start, the built-in driver stays.<br/>
+DRIVER from the config.sys is ignored, when the output is selected by a key on start: the default driver for this output is used.<br/>
+Press [F8] and hold on the Murmulator reset or power-on, to start with the built-in driver, for example in case there is no picture with the loaded one.<br/>
+Press [1], [2], [3] or [4] and hold on the Murmulator reset or power-on, to select VGA, HDMI, TFT or RGB ([3] is RGB for a build without TFT).<br/>
+Waveshare RP2350-PiZero, Olimex RP2040-PICO-PC and Pimoroni Pico DV have the only output - HDMI, so the output is not detected there and VGA, RGB are not available.<br/>
+<br/>
+# Boot-loader mode
+If uf2 application was started from M-OS, and such application is not designed for M-OS, it is possible to return to M-OS only via reboot:<br/>
+Press [F10] (DPAD [START]+[SELECT]) and hold on the Murmulator reset or power-on, in this case uf2 application will be repaired you will return to last saved on Flash.<br/>
+Press [F11] or [SPACE] (DPAD [SELECT]) and hold on the Murmulator reset or power-on, in this case uf2 application startup will be skip and you will return to the M-OS. And in case DPAD [B] button is also hold, it automounts SD-Cart as USB-drive.<br/>
+Press [F12] or [ENTER] (DPAD [START]) and hold on the Murmulator reset or power-on, in case you want to start USB-drive mode prior starting M-OS.<br/>
+Press [TAB] (DPAD [A]) and hold on the Murmulator reset or power-on, to use HDMI output.<br/>
+Press DPAD [B] and hold on the Murmulator reset or power-on, to use VGA output.<br/>
+Press [HOME] and hold on the Murmulator reset or power-on, in case you want  start USB-drive mode prior starting M-OS.<br/>
+Press [ESC] and hold on the Murmulator reset or power-on, to ignore .firmware and force boot to MOS.<br/>
+Press DPAD [SELECT] and hold on the Murmulator reset or power-on, in case you want to skip loading config.sys.<br/>
+Press and hold any other key on the Murmulator reset or power-on, to boot (skip waiting for other key-cases).<br/>
 
 
-ЧТО ОТЛИЧАЕТСЯ НА ЭТОЙ ПЛАТЕ
-----------------------------
-
-Видео       Только HDMI. Режимы:
-              mode 0 - текст 53x30
-              mode 1 - текст 80x30
-              mode 2 - графика 320x240, 16 цветов
-            С версии 2.5.0 режимы 1 и 2 есть только при наличии файла
-            /mos2/hdmi.drv, без него работает режим 0.
-            gmode 2 - цветная тестовая таблица и разрешение драйвера.
-            Режимы 3-8 из UPSTREAM-README.md - для VGA, его на плате нет.
-Клавиатура  USB HID через OTG-переходник в разъем Pico 2. PS/2 не нужна.
-Звук        Только джек платы (PWM, GP27/GP28). Через HDMI звука нет.
-wav         Работает через джек:  wav /test/snd_mono.wav
-            После окончания воспроизведения MOS2 2.3.2 зависает -
-            сбросить плату.
-blimp       Выводит на GP26, а он к джеку не подключен - скорее всего,
-            будет тишина. Для проверки звука не использовать.
-PSRAM       В этой сборке не поддерживается; psram сообщит об отсутствии.
-Частота     252 МГц. Команда "cpu NNN" и параметр CPU= в config.sys
-            меняют частоту. Зависание при этом - ожидаемый результат
-            эксперимента, лечится перезагрузкой.
-NES DPAD    Необязательно, через UEXT: CLK - GPIO5, LATCH - GPIO9,
-            DATA - GPIO20.
-
-
-КЛАВИШИ ПРИ ВКЛЮЧЕНИИ И ПЕРЕЗАГРУЗКЕ (удерживать)
--------------------------------------------------
-
-F11 или Space         не запускать выбранную ранее прошивку, загрузить MOS2
-Esc                   игнорировать /.firmware, загрузить MOS2
-F10                   восстановить прошивку из флеш-памяти и вернуться к ней
-F12, Enter или Home   режим USB-накопителя для SD-карты до запуска MOS2
-Tab                   переключиться на запасной видеодрайвер
-F8                    не загружать видеодрайвер с SD-карты (с версии 2.5.0)
-
-
-КЛАВИШИ В РАБОТЕ
-----------------
-
-Ctrl+O                в mc: показать или скрыть консоль
-Enter на .uf2/.PCp2   записать прошивку во флеш и запустить ее
-os_update файл.uf2    обновить MOS2, установленная прошивка остается
-Ctrl+C                прервать команду или программу на BASIC
-Tab                   автодополнение в консоли
-Ctrl+Shift            раскладка рус/лат
-Ctrl+Alt+Del          перезагрузка
-
-Расширение .PCp2 чувствительно к регистру.
-
-
-КОМАНДЫ, ПОЛЕЗНЫЕ НА ЗАНЯТИЯХ
------------------------------
-
-ls, dir               содержимое каталога
-cd каталог            сменить каталог
-mkdir, rmdir          создать, удалить каталог (rmdir удаляет со всем
-                      содержимым)
-cp, mv, rm            копировать, переместить/переименовать, удалить файл
-type, cat             вывести файл на экран
-less                  постраничный вывод, например:  ls | less
-mc, mcview, mcedit    файловый менеджер, просмотр, редактор
-basic [файл]          интерпретатор BASIC (Stefan's BASIC)
-wav файл              проиграть WAV (проверено: 8 кГц, 16 бит)
-mode N                видеорежим
-gmode N               проверка графического режима
-font Ш В              размер шрифта в графических режимах, например: font 6 8
-cpu, mem              частота процессора, состояние памяти
-ps, kill N            список процессов, завершить процесс N
-hex файл              шестнадцатеричный дамп
-команда > файл        перенаправить вывод команды в файл
-tcc                   компилятор Си
-fkas файл.s           ассемблер Thumb-1
-
-
-CONFIG.SYS
-----------
-
-Задает переменные окружения при загрузке: COMSPEC (оболочка - mc), PATH,
-BASE, TEMP, SWAP. Параметр CPU= задает частоту процессора. Если файл на
-карте испорчен, эталонная копия есть в репозитории
-https://github.com/DnCraptor/pico-class
+# config.sys
+Use it to override for "M-OS system variables" or:<br/>
+CPU - (MHz) to overclock or downclock the system on start. It may be useful to set some less freq. in case your board unable to support default<br/>
+VREG - core voltage: 1.60 (V), 1600 (mV) or AUTO (default; by CPU freq.: up to 504 MHz - 1.60V, above - 1.65V). Range 0.85..1.70V. The old enum form is still accepted (19 - 1.60V, 20 - 1.65V, 21 - 1.70V)<br/>
+FLASH - (MHz) to overclock flash memory chip (default - 66)<br/>
+FLASH_T - (hex uint32_t) to overclock flash memory chip (alernative way)<br/>
+PSRAM - (MHz) to overclock QSPI PSRAM chip (default - 88)<br/>
+PSRAM_T - (hex uint32_t) to overclock QSPI PSRAM chip (alternative way)<br/>
+STACK - defualt stack size (4 KB is used by default)<br/>
+<br/>
+Example:<br/>
+CPU=504<br/>
+VREG=1.60<br/>
+FLASH=100<br/>
+PSRAM=166<br/>
+<br/>
+N.B. Default voltage for RP2350 in MOS is 1.6V, default CPU freq. is 252 MHz, it is a part of the name of the .uf2 file<br/>
+<br/>
+Otehr example (in direct timings):<br/>
+FLASH_T=60007404<br/>
+PSRAM_T=605E4505<br/>

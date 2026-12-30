@@ -667,13 +667,12 @@ static void __in_hfa() startup_vga(void) {
         #endif
         }
     }
-#if ZERO2
-    // Waveshare RP2350-PiZero has only a mini-HDMI output on GPIO32..39. The other ones are not supported there,
-    // but the pin auto-detection may select them
-    if (override_drv != TFT_DRV) drv = HDMI_DRV;
-#endif
 #ifndef TFT
     if (drv == TFT_DRV) drv = DEFAULT_VIDEO_DRIVER;
+#endif
+#ifdef HDMI_ONLY
+    // VGA and RGB are not wired on these boards, but the pin auto-detection, a key or DRIVER= may select them
+    if (drv != TFT_DRV || override_drv != TFT_DRV) drv = HDMI_DRV;
 #endif
     BOOT_STAGE(BS_VIDEO_CORE1);
     graphics_init(drv);
@@ -968,7 +967,9 @@ void __in_hfa() init(void) {
     BOOT_STAGE(BS_KEYBOARD);
     keyboard_init();
     BOOT_STAGE(BS_NESPAD);
+#ifdef NES_GPIO_CLK
     nespad_begin(clock_get_hz(clk_sys) / 1000, NES_GPIO_CLK, NES_GPIO_DATA, NES_GPIO_LAT);
+#endif
     if (!butter_psram_size || BUTTER_PSRAM_GPIO == 47) {
         BOOT_STAGE(BS_PSRAM_SPI);
         init_psram();

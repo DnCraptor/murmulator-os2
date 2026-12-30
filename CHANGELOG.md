@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.2 - 2026-12-30
+M-API v.30
+- Pimoroni Pico DV (DVp2): sound is on the I2S DAC of the board, it was PWM on the same pins. NES gamepad is switched off there, it used pins of the DAC.
+- Olimex RP2040-PICO-PC (PCp2) and Pimoroni Pico DV (DVp2): HDMI is always used, VGA might be detected on start by mistake. Names of the files for PCp2, DVp2 and z0p2 have only `HDMI` now.
+- `altair` and `games.dsk` are back in /MOS2 folder.
+- /MOS2/README.md is the actual description for all of boards, the notes for Olimex RP2040-PICO-PC (in Russian) are in README-PCp2.md.
+
 ## 2.5.1 - 2026-12-30
 M-API v.30
 - `os_update` [file]: M-OS is updated from an .uf2 file, the installed firmware stays in place. `mc` was starting this utility, but it did not exist for RP2350. The whole file is read and checked before the flash is changed, then it is written by a code located in RAM.

@@ -57,7 +57,7 @@ set(FLASH_SIZE 16384)
 set(FIRMWARE_OFFSET 64)
 
 if(NOT MOS_VERSION)
-set(MOS_VERSION "2.5.1")
+set(MOS_VERSION "2.5.2")
 endif ()
 
 include(pico_sdk_import.cmake)
@@ -262,6 +262,7 @@ if (MURM20)
 elseif (ZERO2)
     target_compile_definitions(${PROJECT_NAME} PRIVATE
         ZERO2=1
+        HDMI_ONLY=1
 
         # VGA 8 pins starts from pin:
         VGA_BASE_PIN=32
@@ -318,6 +319,7 @@ elseif (ZERO2)
 elseif (PICO_PC)
     target_compile_definitions(${PROJECT_NAME} PRIVATE
         PICO_PC=1
+        HDMI_ONLY=1
 
         # VGA 8 pins starts from pin:
         VGA_BASE_PIN=12
@@ -371,6 +373,7 @@ elseif (PICO_PC)
 elseif (PICO_DV)
     target_compile_definitions(${PROJECT_NAME} PRIVATE
         PICO_DV=1
+        HDMI_ONLY=1
 
         # VGA 8 pins starts from pin:
         VGA_BASE_PIN=6
@@ -400,11 +403,7 @@ elseif (PICO_DV)
         KBD_CLOCK_PIN=2
         KBD_DATA_PIN=3
 
-        # NES Gamepad
-        # USE_NESPAD
-        NES_GPIO_CLK=20
-        NES_GPIO_LAT=21
-        NES_GPIO_DATA=26
+        # NES Gamepad is not connected: GPIO26-28 belong to the I2S DAC
 
         # PSRAM
         # PSRAM_MUTEX=1
@@ -418,6 +417,9 @@ elseif (PICO_DV)
 
         WAV_IN_PIO=14
         
+        # I2S DAC (PCM5100A): DIN=GP26, BCK=GP27, LRCK=GP28
+        I2S_SOUND
+
         PWM_PIN0=26
         PWM_PIN1=27
         BEEPER_PIN=28
@@ -479,17 +481,20 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE FLASH_SIZE=${FLASH_SIZE})
 target_compile_definitions(${PROJECT_NAME} PRIVATE FIRMWARE_OFFSET=${FIRMWARE_OFFSET})
 
 target_link_libraries(${PROJECT_NAME} PRIVATE vga-nextgen hdmi tv)
+if (ZERO2 OR PICO_PC OR PICO_DV)
+    SET(BUILD_NAME "${BUILD_NAME}-HDMI") # there are no other outputs on these boards, see HDMI_ONLY
+else ()
+    SET(BUILD_NAME "${BUILD_NAME}-VGA-HDMI-RGB")
+endif ()
 IF (TFT)
     target_link_libraries(${PROJECT_NAME} PRIVATE st7789)
     target_compile_definitions(${PROJECT_NAME} PRIVATE TFT)
     IF (ILI9341)
-        SET(BUILD_NAME "${BUILD_NAME}-VGA-HDMI-RGB-ILI9341")
+        SET(BUILD_NAME "${BUILD_NAME}-ILI9341")
         target_compile_definitions(${PROJECT_NAME} PRIVATE ILI9341)
     ELSE ()
-        SET(BUILD_NAME "${BUILD_NAME}-VGA-HDMI-RGB-ST7789")
+        SET(BUILD_NAME "${BUILD_NAME}-ST7789")
     ENDIF ()
-ELSE()
-    SET(BUILD_NAME "${BUILD_NAME}-VGA-HDMI-RGB")
 ENDIF()
 
 # ====== AUTO BUILD NUMBER ======

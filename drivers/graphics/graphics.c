@@ -910,8 +910,7 @@ static bool __in_hfa() video_start(void) {
 }
 
 static bool __in_hfa() is_output_supported(int type) {
-#if ZERO2
-    // only HDMI is connected to GPIO32+
+#ifdef HDMI_ONLY
     if (type == VGA_DRV || type == RGB_DRV) return false;
 #endif
 #ifndef TFT

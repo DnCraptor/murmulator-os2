@@ -1,11 +1,29 @@
 # murmulator-os
-Murmulator OS v.2.5.1<br/>
+Murmulator OS v.2.5.2<br/>
 
 # Hardware needed
 Raspberry Pi Pico 2 (RP2350)<br/>
 Sources are "in-progress" state and testing now only on Murmulator devboard with VGA/HDMI output.<br/>
 Simplest Murmulator schema is availabele there: https://github.com/AlexEkb4ever/MURMULATOR_classical_scheme<br/>
 
+# Builds
+Changes: [CHANGELOG.md](CHANGELOG.md)<br/>
+<br/>
+Copy the .uf2 file for your board to the Raspberry Pi Pico 2 started in the BOOTSEL mode, and extract MOS2 folder from `mos2.zip` of the same release to the root of the SD-card.<br/>
+
+| Prefix of the file | Board | Outputs | Sound |
+|---|---|---|---|
+| `m1p2-` | Murmulator 1.x with Pico 2 | VGA, HDMI, RGB and TFT | PWM |
+| `m2p2-` | Murmulator 2.0 with RP2350 | VGA, HDMI, RGB and TFT | PWM |
+| `z0p2-` | Waveshare RP2350-PiZero | HDMI | I2S (PCM5102A) |
+| `PCp2-` | Olimex RP2040-PICO-PC with Pico 2 | HDMI | PWM |
+| `DVp2-` | Pimoroni Pico DV Demo Base with Pico 2 | HDMI | I2S, DAC of the board |
+
+Name of the file: `<board>-murmulator-os-<outputs>[-<TFT>][-HID]-<version>-<CPU freq.>-<build>.uf2`<br/>
+`ST7789` or `ILI9341` - the controller of the TFT display. Without a TFT display any of them is suitable.<br/>
+`HID` - for USB keyboard, mouse and gamepad, USB-drive mode is not available. Without `HID` - PS/2 keyboard, the USB port is used for USB-drive mode.<br/>
+VGA or HDMI is detected on start, another output is selected by a key (see "Video drivers").<br/>
+<br/>
 # Useful links
 https://t.me/ZX_MURMULATOR_DATA<br/>
 https://t.me/murmulator_news<br/>
@@ -85,6 +103,7 @@ kill [n] - send SIGKILL to a "process" (FreeRTOS task), [n] - task number return
 dhrystone [n] [kHz] - small performance test (see: https://github.com/DnCraptor/arm_benchmarks)<br/>
 whetstone [n] - MIPS (whetstone) double precision performance test (see: https://github.com/DnCraptor/arm_benchmarks)<br/>
 linpack [n] - Kflops single precision performance test (see: https://github.com/DnCraptor/arm_benchmarks)<br/>
+altair [file] - Altair 8800 emulator with CP/M, like `altair games.dsk`<br/>
 tcc - C-compiler (TinyCC)<br/>
 fkas [-o output] [input.s] - Thumb-1 assembler for the output of GCC 2.95, makes an object file or an application, see [apps/fkas](apps/fkas/README.md)<br/>
 <br/>
@@ -117,7 +136,7 @@ The firmware contains simple drivers for VGA, HDMI, TV (RGB) and TFT (ST7789 or 
 DRIVER from the config.sys is ignored, when the output is selected by a key on start: the default driver for this output is used.<br/>
 Press [F8] and hold on the Murmulator reset or power-on, to start with the built-in driver, for example in case there is no picture with the loaded one.<br/>
 Press [1], [2], [3] or [4] and hold on the Murmulator reset or power-on, to select VGA, HDMI, TFT or RGB ([3] is RGB for a build without TFT).<br/>
-Only HDMI and TFT are supported on Waveshare RP2350-PiZero.<br/>
+Waveshare RP2350-PiZero, Olimex RP2040-PICO-PC and Pimoroni Pico DV have the only output - HDMI, so the output is not detected there and VGA, RGB are not available.<br/>
 <br/>
 # Boot-loader mode
 If uf2 application was started from M-OS, and such application is not designed for M-OS, it is possible to return to M-OS only via reboot:<br/>
@@ -135,8 +154,8 @@ Press and hold any other key on the Murmulator reset or power-on, to boot (skip 
 # config.sys
 Use it to override for "M-OS system variables" or:<br/>
 CPU - (MHz) to overclock or downclock the system on start. It may be useful to set some less freq. in case your board unable to support default<br/>
-VREG - core voltage: 1.60 (V), 1600 (mV) or AUTO (default; by CPU freq.: < 378 MHz - 1.50V, up to 504 MHz - 1.60V, above - 1.65V). Range 0.85..1.70V. The old enum form is still accepted (19 - 1.60V, 20 - 1.65V, 21 - 1.70V)<br/>
-FLASH - (MHz) to overclock flash memory chip (default - 88)<br/>
+VREG - core voltage: 1.60 (V), 1600 (mV) or AUTO (default; by CPU freq.: up to 504 MHz - 1.60V, above - 1.65V). Range 0.85..1.70V. The old enum form is still accepted (19 - 1.60V, 20 - 1.65V, 21 - 1.70V)<br/>
+FLASH - (MHz) to overclock flash memory chip (default - 66)<br/>
 FLASH_T - (hex uint32_t) to overclock flash memory chip (alernative way)<br/>
 PSRAM - (MHz) to overclock QSPI PSRAM chip (default - 88)<br/>
 PSRAM_T - (hex uint32_t) to overclock QSPI PSRAM chip (alternative way)<br/>
@@ -148,9 +167,13 @@ VREG=1.60<br/>
 FLASH=100<br/>
 PSRAM=166<br/>
 <br/>
-It forces to change CPU frequency to 352 MHz to avoid overload<br/>
-N.B. Default volage for RP2350 in MOS is 1.6V, default CPU freq. 378 Mhz (252 for some builds)<br/>
+N.B. Default voltage for RP2350 in MOS is 1.6V, default CPU freq. is 252 MHz, it is a part of the name of the .uf2 file<br/>
 <br/>
 Otehr example (in direct timings):<br/>
 FLASH_T=60007404<br/>
 PSRAM_T=605E4505<br/>
+
+# TODO
+- [ ] Builds of v.2.5.2 are not tested on hardware
+- [ ] PSRAM is not supported on Olimex RP2040-PICO-PC
+- [ ] NES gamepad is not supported on Pimoroni Pico DV
