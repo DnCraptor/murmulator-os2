@@ -5,6 +5,7 @@ M-API v.31
 - PAL for the software composite TV: `TV=PAL` in the config.sys or [6] on start, NTSC is the default.
 - It is built by toolchains without `NL_ARGMAX` in limits.h.
 - The message about a missing file of the video driver says, that the file is not found.
+- Text colors in 320x240x8-bit mode of TV (RGB and SOFTTV): the console was on a light gray background.
 - The old driver `drivers/tv-software`, that was not built, is removed.
 
 ## 2.6.0 - 2026-12-30
