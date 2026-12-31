@@ -177,7 +177,8 @@ PSRAM_T=605E4505<br/>
 
 # TODO
 - [x] v.2.5.3 on Murmulator 2.0 (m2p2): start, HDMI with `hdmi.drv` (text and 320x240 graphics), SD-card, Butter-PSRAM, 504 MHz
-- [ ] v.2.5.3 on Murmulator 2.0 (m2p2): sound, VGA, RGB and TFT are not tested on hardware
+- [x] v.2.6.1 on Murmulator 2.0 (m2p2, ILI9341 build): HDMI and VGA
+- [ ] Murmulator 2.0 (m2p2): sound, RGB and TFT are not tested on hardware
 - [ ] v.2.6.1: software composite TV (SOFTTV, NTSC and PAL) is not tested on hardware
 - [ ] v.2.5.3 for other boards (m1p2, z0p2, PCp2, DVp2) is not tested on hardware
 - [ ] PSRAM is not supported on Olimex RP2040-PICO-PC
