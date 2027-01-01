@@ -79,7 +79,7 @@
       "title": "Murmulator OS 2",
       "description": "OS with a DOS-like command line and a two-panel file manager. Flashes firmware from the SD card, runs programs, plays MP3 and WAV.",
       "launcher": false,
-      "controls": "On start: 1 - VGA, 2 or TAB - HDMI, 3 - TFT, 4 - RGB, 5 - composite NTSC, 6 - composite PAL, F8 - built-in video driver."
+      "controls": "On start: 1 - VGA, 2 or TAB - HDMI, 3 - TFT, 4 - TV (RGB), 5 - composite NTSC, 6 - composite PAL, F8 - built-in video driver."
     }
   ],
   "files": [
@@ -90,14 +90,6 @@
     {
       "match": "*-HID-*",
       "variant": "USB keyboard and mouse"
-    },
-    {
-      "match": "*-RGB-ST7789-*",
-      "video": "VGA + HDMI + RGB/CVBS + TFT ST7789"
-    },
-    {
-      "match": "*-RGB-ILI9341-*",
-      "video": "VGA + HDMI + RGB/CVBS + TFT ILI9341"
     }
   ],
   "video": [

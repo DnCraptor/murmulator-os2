@@ -1,5 +1,5 @@
 # murmulator-os
-Murmulator OS v.2.6.1<br/>
+Murmulator OS v.2.6.2<br/>
 
 # Hardware needed
 Raspberry Pi Pico 2 (RP2350)<br/>
@@ -13,8 +13,8 @@ Copy the .uf2 file for your board to the Raspberry Pi Pico 2 started in the BOOT
 
 | Prefix of the file | Board | Outputs | Sound |
 |---|---|---|---|
-| `m1p2-` | Murmulator 1.x with Pico 2 | VGA, HDMI, RGB and TFT | PWM |
-| `m2p2-` | Murmulator 2.0 with RP2350 | VGA, HDMI, RGB and TFT | PWM |
+| `m1p2-` | Murmulator 1.x with Pico 2 | VGA, HDMI, TV and TFT | PWM |
+| `m2p2-` | Murmulator 2.0 with RP2350 | VGA, HDMI, TV and TFT | PWM |
 | `z0p2-` | Waveshare RP2350-PiZero | HDMI | I2S (PCM5102A) |
 | `PCp2-` | Olimex RP2040-PICO-PC with Pico 2 | HDMI | PWM |
 | `DVp2-` | Pimoroni Pico DV Demo Base with Pico 2 | HDMI | I2S, DAC of the board |
@@ -104,7 +104,8 @@ CD - defualt path for cd command<br/>
 The firmware contains simple drivers for VGA, HDMI, TV (RGB), software composite TV and TFT (ST7789 or ILI9341, depends on the build) with one text mode for each of them. Since v.2.5.0 all of other modes are in the drivers on the SD-card: `vga.drv`, `hdmi.drv`, `rgb.drv`, `softtv.drv` and `tft.drv` in /MOS2 folder. The file for the current output is loaded on start and replaces the built-in driver. If there is no such file or it is not able to start, the built-in driver stays.<br/>
 DRIVER from the config.sys is ignored, when the output is selected by a key on start: the default driver for this output is used.<br/>
 Press [F8] and hold on the Murmulator reset or power-on, to start with the built-in driver, for example in case there is no picture with the loaded one.<br/>
-Press [1], [2], [3], [4], [5] or [6] and hold on the Murmulator reset or power-on, to select VGA, HDMI, TFT, RGB, SOFTTV or SOFTTV in PAL (a build without TFT: [3] - RGB, [4] - SOFTTV, [5] - SOFTTV in PAL).<br/>
+Press [1], [2], [3], [4], [5] or [6] and hold on the Murmulator reset or power-on, to select VGA, HDMI, TFT, TV (RGB), SOFTTV or SOFTTV in PAL (a build without TFT: [3] - TV (RGB), [4] - SOFTTV, [5] - SOFTTV in PAL).<br/>
+TV (RGB) is another output: timing of PAL with separate R, G and B lines and no color subcarrier, so it is always black and white on a composite input.<br/>
 Software composite TV (SOFTTV, based on `tv-software` of pico-launcher) is NTSC, or PAL by `TV=PAL` in the config.sys or by [6] on start. The signal is on the pins of VGA/RGB, as in the TV-SOFT builds of the other firmwares for Murmulator. Text is black and white, since color makes thin letters unreadable; 320x240 graphics of `softtv.drv` is in color.<br/>
 Waveshare RP2350-PiZero, Olimex RP2040-PICO-PC and Pimoroni Pico DV have the only output - HDMI, so the output is not detected there and VGA, RGB, SOFTTV are not available.<br/>
 <br/>

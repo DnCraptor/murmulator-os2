@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.2 - 2027-01-01
+M-API v.31
+- Text of the software composite TV (SOFTTV) is brighter, the white level is the maximum of the DAC: there is no color in the text. Graphics is the same.
+- Names of the files: `TV` instead of `RGB`, like `m2p2-murmulator-os-VGA-HDMI-TV-ILI9341-2.6.2-252MHz-1.uf2`. `DRIVER=RGB` and `rgb.drv` are the same.
+
 ## 2.6.1 - 2026-12-30
 M-API v.31
 - PAL for the software composite TV: `TV=PAL` in the config.sys or [6] on start, NTSC is the default.

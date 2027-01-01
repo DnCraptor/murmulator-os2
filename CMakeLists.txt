@@ -57,7 +57,7 @@ set(FLASH_SIZE 16384)
 set(FIRMWARE_OFFSET 64)
 
 if(NOT MOS_VERSION)
-set(MOS_VERSION "2.6.1")
+set(MOS_VERSION "2.6.2")
 endif ()
 
 include(pico_sdk_import.cmake)
@@ -484,7 +484,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE vga-nextgen hdmi tv)
 if (ZERO2 OR PICO_PC OR PICO_DV)
     SET(BUILD_NAME "${BUILD_NAME}-HDMI") # there are no other outputs on these boards, see HDMI_ONLY
 else ()
-    SET(BUILD_NAME "${BUILD_NAME}-VGA-HDMI-RGB")
+    SET(BUILD_NAME "${BUILD_NAME}-VGA-HDMI-TV")
 endif ()
 IF (TFT)
     target_link_libraries(${PROJECT_NAME} PRIVATE st7789)
